@@ -5,10 +5,6 @@ name: Build & Release
 on:
   push:
     branches: [custom, release]
-    paths-ignore:
-      - "**.md"
-      - "fastlane/**"
-      - "graphics/**"
   workflow_dispatch:
 
 permissions:
