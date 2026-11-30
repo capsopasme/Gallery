@@ -78,8 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${{ steps.apk.outputs.version }}"
-          git log -1 --format=%B > notes.txt
           gh release create "$TAG" "${{ steps.apk.outputs.file }}" \
             --title "Gallery+ ${{ steps.apk.outputs.version }}" \
-            --notes-file notes.txt \
+            --notes-file .github/release-notes.md \
             --target "${GITHUB_SHA}"
