@@ -100,6 +100,8 @@ class EditActivity : BaseCropActivity() {
         private const val PRIMARY_ACTION_FILTER = 1
         private const val PRIMARY_ACTION_CROP_ROTATE = 2
         private const val PRIMARY_ACTION_DRAW = 3
+        private const val PRIMARY_ACTION_MOSAIC = 4 // fork
+        private const val JPEG_QUALITY = 95
 
         private const val CROP_ROTATE_NONE = 0
         private const val CROP_ROTATE_ASPECT_RATIO = 1
@@ -124,6 +126,14 @@ class EditActivity : BaseCropActivity() {
     private val binding by viewBinding(ActivityEditBinding::inflate)
 
     private var overwriteRequested = false
+
+    // fork: edit chaining - a finished step is baked into a lossless working copy that the next step starts from
+    private var workingFile: File? = null
+    private var workingGeneration = 0
+    private var isBakingCrop = false
+    private var pendingAfterBake: (() -> Unit)? = null
+    private var isInitialLoad = true
+    private var wasMosaicLoaded = false
 
     override val cropImageView: CropImageView
         get() = binding.cropImageView
@@ -258,6 +268,7 @@ class EditActivity : BaseCropActivity() {
         binding.defaultImageView.beVisible()
         binding.cropImageView.beGone()
         binding.editorDrawCanvas.beGone()
+        binding.editorMosaicCanvas.beGone()
 
         val options = RequestOptions()
             .skipMemoryCache(true)
@@ -288,7 +299,8 @@ class EditActivity : BaseCropActivity() {
                 ): Boolean {
                     ColorModeHelper.setColorModeForImage(this@EditActivity, bitmap, config.ultraHdrRendering)
                     val currentFilter = getFiltersAdapter()?.getCurrentFilter()
-                    if (filterInitialBitmap == null) {
+                    if (filterInitialBitmap == null && isInitialLoad) {
+                        isInitialLoad = false
                         loadCropImageView()
                         bottomCropRotateClicked()
                     }
@@ -314,6 +326,7 @@ class EditActivity : BaseCropActivity() {
     private fun loadCropImageView() {
         binding.defaultImageView.beGone()
         binding.editorDrawCanvas.beGone()
+        binding.editorMosaicCanvas.beGone()
         binding.cropImageView.apply {
             beVisible()
             setImageUriAsync(uri)
@@ -330,6 +343,7 @@ class EditActivity : BaseCropActivity() {
     private fun loadDrawCanvas() {
         binding.defaultImageView.beGone()
         binding.cropImageView.beGone()
+        binding.editorMosaicCanvas.beGone()
         binding.editorDrawCanvas.beVisible()
 
         if (!wasDrawCanvasPositioned) {
@@ -374,30 +388,257 @@ class EditActivity : BaseCropActivity() {
     }
 
     private fun setOldExif() {
-        oldExif = readExif(uri!!)
+        oldExif = readExif(originalUri ?: uri!!)
     }
 
     private fun startSaveFlow(overwrite: Boolean) {
+        var overwrite = overwrite
+        val targetPath = saveUri.takeIf { it.scheme == "file" }?.path
+        if (overwrite && targetPath != null && !canOverwriteInPlace(targetPath)) {
+            // e.g. HEIC/GIF/animated WebP: re-encoding would silently change the file's real format
+            toast(R.string.save_as_copy_required)
+            overwrite = false
+        }
+
         overwriteRequested = overwrite
         setOldExif()
         when {
             binding.cropImageView.isVisible() -> cropImage()
             binding.editorDrawCanvas.isVisible() -> saveDrawnImage()
+            binding.editorMosaicCanvas.isVisible() -> saveMosaicImage()
             else -> saveFilteredImage(overwrite)
         }
     }
 
+    // fork: drawings are applied on the full-resolution image (the old code saved the screen-sized canvas)
     private fun saveDrawnImage() {
-        saveBitmap(
-            overwrite = overwriteRequested,
-            bitmap = binding.editorDrawCanvas.getBitmap()
-        )
+        renderFullResolution({ binding.editorDrawCanvas.renderOnto(it) }) {
+            saveBitmap(overwrite = overwriteRequested, bitmap = it)
+        }
+    }
+
+    private fun saveMosaicImage() {
+        renderFullResolution({ binding.editorMosaicCanvas.renderOnto(it) }) {
+            saveBitmap(overwrite = overwriteRequested, bitmap = it)
+        }
+    }
+
+    /** Decodes the current image at full resolution, lets [draw] paint on it, hands the result to [callback] on the UI thread. */
+    private fun renderFullResolution(draw: (Bitmap) -> Unit, callback: (Bitmap) -> Unit) {
+        ensureBackgroundThread {
+            try {
+                val full = getMutableOriginalBitmap()
+                draw(full)
+                runOnUiThread { callback(full) }
+            } catch (e: OutOfMemoryError) {
+                toast(org.fossify.commons.R.string.out_of_memory_error)
+            } catch (e: Exception) {
+                showErrorToast(e)
+            }
+        }
+    }
+
+    private fun getMutableOriginalBitmap(): Bitmap {
+        val options = RequestOptions()
+            .format(DecodeFormat.PREFER_ARGB_8888)
+            .disallowHardwareConfig()
+            .skipMemoryCache(true)
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+        val bitmap = Glide.with(applicationContext)
+            .asBitmap()
+            .load(uri)
+            .apply(options)
+            .submit(Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL)
+            .get()
+        return if (bitmap.isMutable && bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, true)
+    }
+
+    // ---- fork: edit chaining ----------------------------------------------------------------------------
+
+    private fun currentStepHasChanges(): Boolean {
+        return when {
+            binding.editorMosaicCanvas.isVisible() -> binding.editorMosaicCanvas.hasChanges()
+            binding.editorDrawCanvas.isVisible() -> binding.editorDrawCanvas.hasChanges()
+            binding.cropImageView.isVisible() -> cropHasChanges()
+            binding.defaultImageView.isVisible() -> {
+                val name = getFiltersAdapter()?.getCurrentFilter()?.filter?.name
+                name != null && name != getString(org.fossify.commons.R.string.none)
+            }
+
+            else -> false
+        }
+    }
+
+    private fun cropHasChanges(): Boolean {
+        val crop = binding.cropImageView
+        val whole = crop.wholeImageRect
+        val rect = crop.cropRect
+        val cropped = whole != null && rect != null &&
+            (kotlin.math.abs(rect.width() - whole.width()) > 2 || kotlin.math.abs(rect.height() - whole.height()) > 2)
+        return cropped || crop.rotatedDegrees % 360 != 0 || crop.isFlippedHorizontally || crop.isFlippedVertically
+    }
+
+    /** Switches tools; a finished step is first baked into the working copy so it is not lost. */
+    private fun switchPrimaryAction(target: Int) {
+        val newAction = if (currPrimaryAction == target) PRIMARY_ACTION_NONE else target
+        if (newAction == PRIMARY_ACTION_NONE || !currentStepHasChanges()) {
+            currPrimaryAction = newAction
+            updatePrimaryActionButtons()
+            return
+        }
+
+        bakeCurrentStep {
+            currPrimaryAction = newAction
+            updatePrimaryActionButtons()
+        }
+    }
+
+    private fun bakeCurrentStep(then: () -> Unit) {
+        toast(R.string.applying_edits)
+        when {
+            binding.cropImageView.isVisible() -> {
+                isBakingCrop = true
+                pendingAfterBake = then
+                cropImage()
+            }
+
+            binding.editorDrawCanvas.isVisible() -> renderFullResolution({ binding.editorDrawCanvas.renderOnto(it) }) { writeWorkingCopy(it, then) }
+            binding.editorMosaicCanvas.isVisible() -> renderFullResolution({ binding.editorMosaicCanvas.renderOnto(it) }) { writeWorkingCopy(it, then) }
+            else -> withFilteredImage { bitmap -> runOnUiThread { writeWorkingCopy(bitmap, then) } }
+        }
+    }
+
+    private fun writeWorkingCopy(bitmap: Bitmap, then: () -> Unit) {
+        ensureBackgroundThread {
+            val file = File(cacheDir, "edit_work_${++workingGeneration}.png")
+            try {
+                FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } catch (e: Exception) {
+                showErrorToast(e)
+                return@ensureBackgroundThread
+            }
+
+            runOnUiThread {
+                workingFile?.delete()
+                workingFile = file
+                uri = Uri.fromFile(file)
+                resetStepsAfterBake()
+                then()
+            }
+        }
+    }
+
+    private fun resetStepsAfterBake() {
+        filterInitialBitmap = null
+        binding.bottomEditorFilterActions.bottomActionsFilterList.adapter = null
+        wasDrawCanvasPositioned = false
+        binding.editorDrawCanvas.clearDrawing()
+        wasMosaicLoaded = false
+        binding.editorMosaicCanvas.clear()
+        // force every view to load the new working copy the next time it is shown
+        binding.defaultImageView.beGone()
+        binding.cropImageView.beGone()
+        binding.editorDrawCanvas.beGone()
+        binding.editorMosaicCanvas.beGone()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        workingFile?.delete()
+    }
+
+    private fun loadMosaicCanvas() {
+        binding.defaultImageView.beGone()
+        binding.cropImageView.beGone()
+        binding.editorDrawCanvas.beGone()
+        binding.editorMosaicCanvas.beVisible()
+        if (wasMosaicLoaded) {
+            return
+        }
+
+        wasMosaicLoaded = true
+        binding.editorMosaicCanvas.onGlobalLayout {
+            val canvasView = binding.editorMosaicCanvas
+            // a bit above screen resolution so zooming in stays reasonably sharp
+            val targetW = (canvasView.width * 1.5f).toInt().coerceAtLeast(1)
+            val targetH = (canvasView.height * 1.5f).toInt().coerceAtLeast(1)
+            ensureBackgroundThread {
+                try {
+                    val bitmap = Glide.with(applicationContext)
+                        .asBitmap()
+                        .load(uri)
+                        .apply(
+                            RequestOptions()
+                                .format(DecodeFormat.PREFER_ARGB_8888)
+                                .disallowHardwareConfig()
+                                .skipMemoryCache(true)
+                                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                                .centerInside()
+                        )
+                        .submit(targetW, targetH)
+                        .get()
+                    runOnUiThread { binding.editorMosaicCanvas.setDocument(bitmap) }
+                } catch (e: Exception) {
+                    wasMosaicLoaded = false
+                    showErrorToast(e)
+                }
+            }
+        }
+    }
+
+    private fun setupMosaicButtons() {
+        val canvasView = binding.editorMosaicCanvas
+        val actions = binding.bottomEditorMosaicActions
+        canvasView.brushPercent = actions.bottomMosaicBrush.progress
+        actions.bottomMosaicBrush.onSeekBarChangeListener { canvasView.brushPercent = it }
+        val labels = arrayOf(R.string.mosaic_fine, R.string.mosaic_medium, R.string.mosaic_coarse)
+        actions.bottomMosaicBlock.setText(labels[canvasView.blockLevel])
+        actions.bottomMosaicBlock.setOnClickListener {
+            canvasView.blockLevel = (canvasView.blockLevel + 1) % labels.size
+            actions.bottomMosaicBlock.setText(labels[canvasView.blockLevel])
+        }
+        actions.bottomMosaicUndo.setOnClickListener { canvasView.undo() }
+    }
+
+    private fun canOverwriteInPlace(path: String): Boolean {
+        return when (path.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg", "png" -> true
+            "webp" -> !isAnimatedWebp(path)
+            else -> false
+        }
+    }
+
+    private fun isAnimatedWebp(path: String): Boolean {
+        return try {
+            val header = ByteArray(21)
+            java.io.FileInputStream(path).use { if (it.read(header) < header.size) return false }
+            String(header, 0, 4) == "RIFF" && String(header, 8, 4) == "WEBP" && String(header, 12, 4) == "VP8X" &&
+                (header[20].toInt() and 0x02) != 0
+        } catch (e: Exception) {
+            true // unknown -> be safe, don't overwrite
+        }
+    }
+
+    /** Proposed "save as" path that uses an extension we can actually encode. */
+    private fun encodablePath(path: String): String {
+        val ext = path.substringAfterLast('.', "").lowercase()
+        return if (ext in arrayOf("jpg", "jpeg", "png", "webp")) path else "${path.substringBeforeLast('.')}.jpg"
     }
 
     override fun onImageCropped(bitmap: Bitmap?, error: Exception?) {
         if (isFinishing || isDestroyed) return
         if (error != null || bitmap == null) {
+            isBakingCrop = false
+            pendingAfterBake = null
             toast("${getString(R.string.image_editing_failed)}: ${error?.message}")
+            return
+        }
+
+        if (isBakingCrop) {
+            isBakingCrop = false
+            val then = pendingAfterBake ?: {}
+            pendingAfterBake = null
+            writeWorkingCopy(bitmap, then)
             return
         }
 
@@ -481,7 +722,13 @@ class EditActivity : BaseCropActivity() {
                     }
                 }
 
-                binding.editorDrawCanvas.isVisible() -> shareBitmap(binding.editorDrawCanvas.getBitmap())
+                binding.editorDrawCanvas.isVisible() -> runOnUiThread {
+                    renderFullResolution({ binding.editorDrawCanvas.renderOnto(it) }) { bitmap -> ensureBackgroundThread { shareBitmap(bitmap) } }
+                }
+
+                binding.editorMosaicCanvas.isVisible() -> runOnUiThread {
+                    renderFullResolution({ binding.editorMosaicCanvas.renderOnto(it) }) { bitmap -> ensureBackgroundThread { shareBitmap(bitmap) } }
+                }
             }
         }
     }
@@ -505,6 +752,7 @@ class EditActivity : BaseCropActivity() {
         setupCropRotateActionButtons()
         setupAspectRatioButtons()
         setupDrawButtons()
+        setupMosaicButtons()
     }
 
     private fun setupPrimaryActionButtons() {
@@ -519,40 +767,30 @@ class EditActivity : BaseCropActivity() {
         binding.bottomEditorPrimaryActions.bottomPrimaryDraw.setOnClickListener {
             bottomDrawClicked()
         }
+
+        binding.bottomEditorPrimaryActions.bottomPrimaryMosaic.setOnClickListener {
+            switchPrimaryAction(PRIMARY_ACTION_MOSAIC)
+        }
         arrayOf(
             binding.bottomEditorPrimaryActions.bottomPrimaryFilter,
             binding.bottomEditorPrimaryActions.bottomPrimaryCropRotate,
-            binding.bottomEditorPrimaryActions.bottomPrimaryDraw
+            binding.bottomEditorPrimaryActions.bottomPrimaryDraw,
+            binding.bottomEditorPrimaryActions.bottomPrimaryMosaic
         ).forEach {
             it.showContentDescriptionOnLongClick()
         }
     }
 
     private fun bottomFilterClicked() {
-        currPrimaryAction = if (currPrimaryAction == PRIMARY_ACTION_FILTER) {
-            PRIMARY_ACTION_NONE
-        } else {
-            PRIMARY_ACTION_FILTER
-        }
-        updatePrimaryActionButtons()
+        switchPrimaryAction(PRIMARY_ACTION_FILTER)
     }
 
     private fun bottomCropRotateClicked() {
-        currPrimaryAction = if (currPrimaryAction == PRIMARY_ACTION_CROP_ROTATE) {
-            PRIMARY_ACTION_NONE
-        } else {
-            PRIMARY_ACTION_CROP_ROTATE
-        }
-        updatePrimaryActionButtons()
+        switchPrimaryAction(PRIMARY_ACTION_CROP_ROTATE)
     }
 
     private fun bottomDrawClicked() {
-        currPrimaryAction = if (currPrimaryAction == PRIMARY_ACTION_DRAW) {
-            PRIMARY_ACTION_NONE
-        } else {
-            PRIMARY_ACTION_DRAW
-        }
-        updatePrimaryActionButtons()
+        switchPrimaryAction(PRIMARY_ACTION_DRAW)
     }
 
     private fun setupCropRotateActionButtons() {
@@ -663,12 +901,15 @@ class EditActivity : BaseCropActivity() {
             loadDefaultImageView()
         } else if (binding.editorDrawCanvas.isGone() && currPrimaryAction == PRIMARY_ACTION_DRAW) {
             loadDrawCanvas()
+        } else if (binding.editorMosaicCanvas.isGone() && currPrimaryAction == PRIMARY_ACTION_MOSAIC) {
+            loadMosaicCanvas()
         }
 
         arrayOf(
             binding.bottomEditorPrimaryActions.bottomPrimaryFilter,
             binding.bottomEditorPrimaryActions.bottomPrimaryCropRotate,
-            binding.bottomEditorPrimaryActions.bottomPrimaryDraw
+            binding.bottomEditorPrimaryActions.bottomPrimaryDraw,
+            binding.bottomEditorPrimaryActions.bottomPrimaryMosaic
         ).forEach {
             it.applyColorFilter(Color.WHITE)
         }
@@ -677,6 +918,7 @@ class EditActivity : BaseCropActivity() {
             PRIMARY_ACTION_FILTER -> binding.bottomEditorPrimaryActions.bottomPrimaryFilter
             PRIMARY_ACTION_CROP_ROTATE -> binding.bottomEditorPrimaryActions.bottomPrimaryCropRotate
             PRIMARY_ACTION_DRAW -> binding.bottomEditorPrimaryActions.bottomPrimaryDraw
+            PRIMARY_ACTION_MOSAIC -> binding.bottomEditorPrimaryActions.bottomPrimaryMosaic
             else -> null
         }
 
@@ -684,6 +926,7 @@ class EditActivity : BaseCropActivity() {
         binding.bottomEditorFilterActions.root.beVisibleIf(currPrimaryAction == PRIMARY_ACTION_FILTER)
         binding.bottomEditorCropRotateActions.root.beVisibleIf(currPrimaryAction == PRIMARY_ACTION_CROP_ROTATE)
         binding.bottomEditorDrawActions.root.beVisibleIf(currPrimaryAction == PRIMARY_ACTION_DRAW)
+        binding.bottomEditorMosaicActions.root.beVisibleIf(currPrimaryAction == PRIMARY_ACTION_MOSAIC)
 
         if (currPrimaryAction == PRIMARY_ACTION_FILTER && binding.bottomEditorFilterActions.bottomActionsFilterList.adapter == null) {
             ensureBackgroundThread {
@@ -858,7 +1101,7 @@ class EditActivity : BaseCropActivity() {
             resolveUriScheme(
                 uri = saveUri,
                 onPath = {
-                    SaveAsDialog(this, it, true, callback = callback)
+                    SaveAsDialog(this, encodablePath(it), true, callback = callback)
                 },
                 onContentUri = {
                     val (path, append) = proposeNewFilePath(it)
@@ -908,12 +1151,14 @@ class EditActivity : BaseCropActivity() {
     private fun saveBitmapToPath(bitmap: Bitmap, path: String, showSavingToast: Boolean) {
         try {
             ensureBackgroundThread {
-                val file = File(path)
-                val fileDirItem = FileDirItem(path, path.getFilenameFromPath())
+                val file = File(encodablePath(path))
                 try {
-                    val out = FileOutputStream(file)
-                    saveBitmapToFile(file, bitmap, out, showSavingToast)
+                    saveBitmapSafely(file, bitmap, showSavingToast)
+                } catch (e: OutOfMemoryError) {
+                    toast(org.fossify.commons.R.string.out_of_memory_error)
                 } catch (e: Exception) {
+                    // e.g. SD card paths that need SAF: fall back to the stream the system gives us
+                    val fileDirItem = FileDirItem(file.absolutePath, file.name)
                     getFileOutputStream(fileDirItem, true) {
                         if (it != null) {
                             saveBitmapToFile(file, bitmap, it, showSavingToast)
@@ -930,6 +1175,53 @@ class EditActivity : BaseCropActivity() {
         }
     }
 
+    /**
+     * fork: never leaves a half-written original behind. The new image is fully written (and synced) to a temp
+     * file next to the target first; only then are its bytes copied over the original, which keeps the file's
+     * identity (inode / MediaStore id) and, if enabled, its original modification time. If copying fails the
+     * temp file is kept and its location reported.
+     */
+    private fun saveBitmapSafely(file: File, bitmap: Bitmap, showSavingToast: Boolean) {
+        if (showSavingToast) {
+            toast(org.fossify.commons.R.string.saving)
+        }
+
+        val temp = File(file.parentFile, ".${file.name}.edit-tmp")
+        FileOutputStream(temp).use { out ->
+            val toWrite = if (resizeWidth > 0 && resizeHeight > 0) bitmap.scale(resizeWidth, resizeHeight, false) else bitmap
+            toWrite.compress(file.absolutePath.getCompressionFormat(), JPEG_QUALITY, out)
+            out.flush()
+            out.fd.sync()
+        }
+        writeExif(oldExif, temp.toUri())
+
+        if (file.exists()) {
+            val originalModified = file.lastModified()
+            try {
+                temp.inputStream().use { input ->
+                    FileOutputStream(file, false).use { out ->
+                        input.copyTo(out)
+                        out.flush()
+                        out.fd.sync()
+                    }
+                }
+            } catch (e: Exception) {
+                toast(String.format(getString(R.string.edit_save_incomplete), temp.absolutePath))
+                return
+            }
+            temp.delete()
+            if (config.keepLastModified && originalModified > 0L) {
+                file.setLastModified(originalModified)
+            }
+        } else if (!temp.renameTo(file)) {
+            temp.delete()
+            throw java.io.IOException("rename failed")
+        }
+
+        setResult(RESULT_OK, intent)
+        scanFinalPath(file.absolutePath)
+    }
+
     private fun saveBitmapToFile(file: File, bitmap: Bitmap, out: OutputStream, showSavingToast: Boolean) {
         if (showSavingToast) {
             toast(org.fossify.commons.R.string.saving)
@@ -938,9 +1230,9 @@ class EditActivity : BaseCropActivity() {
         out.use {
             if (resizeWidth > 0 && resizeHeight > 0) {
                 val resized = bitmap.scale(resizeWidth, resizeHeight, false)
-                resized.compress(file.absolutePath.getCompressionFormat(), 90, out)
+                resized.compress(file.absolutePath.getCompressionFormat(), JPEG_QUALITY, out)
             } else {
-                bitmap.compress(file.absolutePath.getCompressionFormat(), 90, out)
+                bitmap.compress(file.absolutePath.getCompressionFormat(), JPEG_QUALITY, out)
             }
         }
 

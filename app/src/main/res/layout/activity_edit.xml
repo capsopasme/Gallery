@@ -37,7 +37,8 @@
                                            bottom_aspect_ratios,
                                            bottom_editor_filter_actions,
                                            bottom_editor_crop_rotate_actions,
-                                           bottom_editor_draw_actions" />
+                                           bottom_editor_draw_actions,
+                                           bottom_editor_mosaic_actions" />
 
         <ImageView
             android:id="@+id/default_image_view"
@@ -73,6 +74,16 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintVertical_bias="0" />
+
+        <org.fossify.gallery.views.MosaicCanvas
+            android:id="@+id/editor_mosaic_canvas"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toTopOf="@id/bottom_actions_barrier"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
         <RelativeLayout
             android:id="@+id/bottom_editor_actions_background"
@@ -120,6 +131,14 @@
             android:visibility="gone"
             app:layout_constraintBottom_toTopOf="@id/bottom_editor_primary_actions"
             tools:visibility="visible" />
+
+        <include
+            android:id="@+id/bottom_editor_mosaic_actions"
+            layout="@layout/bottom_editor_mosaic_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            app:layout_constraintBottom_toTopOf="@id/bottom_editor_primary_actions" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

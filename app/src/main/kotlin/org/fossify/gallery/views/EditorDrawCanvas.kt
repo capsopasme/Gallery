@@ -136,6 +136,26 @@ class EditorDrawCanvas(context: Context, attrs: AttributeSet) : View(context, at
         return bitmap
     }
 
+    // fork: full-resolution export (the canvas itself is laid out at the size of its background bitmap)
+    fun hasChanges() = mPaths.isNotEmpty()
+
+    fun clearDrawing() {
+        mPaths.clear()
+        mPath = Path()
+        backgroundBitmap = null
+        invalidate()
+    }
+
+    fun renderOnto(target: Bitmap) {
+        val background = backgroundBitmap ?: return
+        val canvas = Canvas(target)
+        canvas.scale(target.width.toFloat() / background.width, target.height.toFloat() / background.height)
+        for ((path, options) in mPaths) {
+            changePaint(options)
+            canvas.drawPath(path, mPaint)
+        }
+    }
+
     fun undo() {
         if (mPaths.isEmpty()) {
             return

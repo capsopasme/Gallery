@@ -11,4 +11,14 @@
     <string name="unhidden_items_count">已取消隐藏 %d 项</string>
     <string name="hidden_items_failed">%d 项未能处理</string>
     <string name="hidden_delete_forever">永久删除 %s？隐藏项目不会进入回收站。</string>
+
+    <string name="mosaic">马赛克</string>
+    <string name="mosaic_brush_size">笔刷大小</string>
+    <string name="mosaic_block_size">马赛克块大小</string>
+    <string name="mosaic_fine">细</string>
+    <string name="mosaic_medium">中</string>
+    <string name="mosaic_coarse">粗</string>
+    <string name="applying_edits">正在应用修改…</string>
+    <string name="save_as_copy_required">该格式不能安全覆盖，改为另存副本</string>
+    <string name="edit_save_incomplete">保存失败，编辑后的图片保留在 %s</string>
 </resources>

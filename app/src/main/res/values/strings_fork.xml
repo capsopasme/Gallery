@@ -13,4 +13,15 @@
     <string name="unhidden_items_count">Restored %d items</string>
     <string name="hidden_items_failed">%d items could not be changed</string>
     <string name="hidden_delete_forever">Delete %s permanently? Hidden items are not moved to the recycle bin.</string>
+
+    <!-- fork: editor -->
+    <string name="mosaic">Mosaic</string>
+    <string name="mosaic_brush_size">Brush size</string>
+    <string name="mosaic_block_size">Block size</string>
+    <string name="mosaic_fine">S</string>
+    <string name="mosaic_medium">M</string>
+    <string name="mosaic_coarse">L</string>
+    <string name="applying_edits">Applying changes…</string>
+    <string name="save_as_copy_required">This format can\'t be overwritten safely, saving a copy instead</string>
+    <string name="edit_save_incomplete">Saving failed, the edited image was kept at %s</string>
 </resources>
