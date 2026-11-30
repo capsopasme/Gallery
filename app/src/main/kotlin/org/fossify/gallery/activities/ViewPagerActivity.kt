@@ -160,6 +160,7 @@ import org.fossify.gallery.helpers.ROTATE_BY_DEVICE_ROTATION
 import org.fossify.gallery.helpers.ROTATE_BY_SYSTEM_SETTING
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.MediaChangeTracker
+import org.fossify.gallery.dialogs.PropertiesSheet
 import org.fossify.gallery.helpers.HiddenStore
 import org.fossify.gallery.helpers.HiddenSession
 import org.fossify.gallery.helpers.SHOW_HIDDEN_SPACE
@@ -352,15 +353,16 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             }
 
             // fork: hidden space - only actions that keep the hidden index consistent
+            val menu = binding.mediumViewerToolbar.menu
             if (mIsHiddenSpace) {
                 arrayOf(
                     R.id.menu_rename, R.id.menu_copy_to, R.id.menu_move_to, R.id.menu_create_shortcut, R.id.menu_set_as,
                     R.id.menu_add_to_favorites, R.id.menu_remove_from_favorites, R.id.menu_hide, R.id.menu_restore_file,
                     R.id.menu_resize, R.id.menu_rotate, R.id.menu_save_as, R.id.menu_change_orientation
-                ).forEach { findItem(it)?.isVisible = false }
-                findItem(R.id.menu_unhide).isVisible = true
+                ).forEach { menu.findItem(it)?.isVisible = false }
+                menu.findItem(R.id.menu_unhide)?.isVisible = true
             } else {
-                findItem(R.id.menu_unhide).isVisible = false
+                menu.findItem(R.id.menu_unhide)?.isVisible = false
             }
 
             if (visibleBottomActions != 0) {
@@ -1516,6 +1518,20 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     override fun isSlideShowActive() = mIsSlideshowActive
 
     override fun isFullScreen() = mIsFullScreen
+
+    // fork: swipe up on an unzoomed photo shows its properties in a bottom sheet
+    private var mLastPropertiesSheetAt = 0L
+
+    override fun swipedUp() {
+        val path = getCurrentPath()
+        val now = System.currentTimeMillis()
+        if (path.isEmpty() || isFinishing || isDestroyed || mIsSlideshowActive || now - mLastPropertiesSheetAt < 500) {
+            return
+        }
+
+        mLastPropertiesSheetAt = now
+        PropertiesSheet(this, path)
+    }
 
     override fun goToPrevItem() {
         binding.viewPager.setCurrentItem(binding.viewPager.currentItem - 1, false)

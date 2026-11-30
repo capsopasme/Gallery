@@ -14,6 +14,9 @@ import org.fossify.gallery.models.Medium
 import java.io.File
 import com.awxkee.jxlcoder.JxlCoder
 
+private const val SWIPE_UP_MIN_DP = 72f
+private const val MAX_SWIPE_UP_GESTURE_DURATION = 600L
+
 abstract class ViewPagerFragment : Fragment() {
     var listener: FragmentListener? = null
 
@@ -22,6 +25,8 @@ abstract class ViewPagerFragment : Fragment() {
     private var mTouchDownY = 0f
     private var mCloseDownThreshold = 100f
     private var mIgnoreCloseDown = false
+    private var mAllowDownGesture = false
+    private var mTracking = false
 
     abstract fun fullscreenToggled(isFullscreen: Boolean)
 
@@ -39,6 +44,9 @@ abstract class ViewPagerFragment : Fragment() {
         fun isSlideShowActive(): Boolean
 
         fun isFullScreen(): Boolean
+
+        // fork: swipe up on an unzoomed photo
+        fun swipedUp() {}
     }
 
     fun getMediumExtendedDetails(medium: Medium): String {
@@ -157,25 +165,45 @@ abstract class ViewPagerFragment : Fragment() {
         return result.trimStart(',').trim()
     }
 
+    private fun swipeUpThreshold(): Float {
+        val density = resources.displayMetrics.density
+        return maxOf(mCloseDownThreshold, SWIPE_UP_MIN_DP * density)
+    }
+
     protected fun handleEvent(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 mTouchDownTime = System.currentTimeMillis()
                 mTouchDownX = event.rawX
                 mTouchDownY = event.rawY
+                mAllowDownGesture = context?.config?.allowDownGesture == true
+                mTracking = true
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> mIgnoreCloseDown = true
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_CANCEL -> {
+                mIgnoreCloseDown = false
+                mTracking = false
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (!mTracking) {
+                    return
+                }
+
                 val diffX = mTouchDownX - event.rawX
                 val diffY = mTouchDownY - event.rawY
 
-                val downGestureDuration = System.currentTimeMillis() - mTouchDownTime
-                if (!mIgnoreCloseDown && (Math.abs(diffY) > Math.abs(diffX)) && (diffY < -mCloseDownThreshold) && downGestureDuration < MAX_CLOSE_DOWN_GESTURE_DURATION && context?.config?.allowDownGesture == true) {
+                val gestureDuration = System.currentTimeMillis() - mTouchDownTime
+                val isVertical = Math.abs(diffY) > Math.abs(diffX) * 1.5f
+                if (!mIgnoreCloseDown && isVertical && (diffY < -mCloseDownThreshold) && gestureDuration < MAX_CLOSE_DOWN_GESTURE_DURATION && mAllowDownGesture) {
                     activity?.finish()
                     activity?.overridePendingTransition(0, org.fossify.commons.R.anim.slide_down)
+                } else if (!mIgnoreCloseDown && isVertical && diffY > swipeUpThreshold() && gestureDuration < MAX_SWIPE_UP_GESTURE_DURATION) {
+                    listener?.swipedUp()
                 }
                 mIgnoreCloseDown = false
+                mTracking = false
             }
         }
     }

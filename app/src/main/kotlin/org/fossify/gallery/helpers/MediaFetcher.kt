@@ -904,7 +904,8 @@ class MediaFetcher(val context: Context) {
         return if (timestamp.areDigitsOnly()) {
             val cal = Calendar.getInstance(Locale.ENGLISH)
             cal.timeInMillis = timestamp.toLong()
-            val format = if (showDay) context.config.dateFormat else "MMMM yyyy"
+            // fork: localized month header, e.g. "2026年11月" / "November 2026"
+            val format = if (showDay) context.config.dateFormat else DateFormat.getBestDateTimePattern(Locale.getDefault(), "yMMMM")
             DateFormat.format(format, cal).toString()
         } else {
             ""

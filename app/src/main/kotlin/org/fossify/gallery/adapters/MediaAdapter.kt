@@ -889,6 +889,16 @@ class MediaAdapter(
             realIndex++
         }
 
+        // fork: with grouping, the fast-scroll bubble shows the group (e.g. the month) instead of a full timestamp
+        if (media.firstOrNull() is ThumbnailSection) {
+            for (i in minOf(position, media.lastIndex) downTo 0) {
+                val item = media[i]
+                if (item is ThumbnailSection) {
+                    return item.title
+                }
+            }
+        }
+
         return (media[realIndex] as? Medium)?.getBubbleText(sorting, activity, dateFormat, timeFormat) ?: ""
     }
 

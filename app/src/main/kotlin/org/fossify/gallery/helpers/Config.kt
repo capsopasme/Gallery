@@ -34,7 +34,8 @@ class Config(context: Context) : BaseConfig(context) {
 
     fun getFolderGrouping(path: String): Int {
         // fork: the hidden space is grouped by month unless the user picked something else
-        val default = if (path == HIDDEN_SPACE) GROUP_BY_DATE_TAKEN_MONTHLY or GROUP_DESCENDING else groupBy
+        // and so is "show all folders content" (like Aves)
+        val default = if (path == HIDDEN_SPACE || path == SHOW_ALL) GROUP_BY_DATE_TAKEN_MONTHLY or GROUP_DESCENDING else groupBy
         var groupBy = prefs.getInt(GROUP_FOLDER_PREFIX + path.lowercase(Locale.getDefault()), default)
         if (path != SHOW_ALL && groupBy and GROUP_BY_FOLDER != 0) {
             groupBy -= GROUP_BY_FOLDER + 1
