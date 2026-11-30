@@ -1,0 +1,88 @@
+name: Build & Release
+
+# - push to branch `custom`: build a signed arm64 APK and attach it as a workflow artifact (CI check)
+# - push a tag `v*`:       build and publish a GitHub Release with the arm64-v8a APK
+on:
+  push:
+    branches: [custom]
+    tags: ["v*"]
+    paths-ignore:
+      - "**.md"
+      - "fastlane/**"
+      - "graphics/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing key
+        env:
+          # accepts both naming schemes (own repos / Fossify upstream)
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::secret $v is missing, refusing to build an unsigned release"; exit 1; fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          {
+            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks"
+            echo "SIGNING_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
+            echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testFossDebugUnitTest
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon assembleFossRelease -PABI_SPLITS=true -PBUILD_NUMBER=${{ github.run_number }}
+
+      - name: Pick arm64 APK and verify signature
+        id: apk
+        run: |
+          APK=$(ls app/build/outputs/apk/foss/release/*-arm64-v8a-release.apk | head -n1)
+          if [ -z "$APK" ] || [[ "$APK" == *unsigned* ]]; then echo "::error::signed arm64 APK not found"; ls -R app/build/outputs/apk; exit 1; fi
+          VERSION_NAME="$(grep -E '^VERSION_NAME=' gradle.properties | cut -d= -f2)-cap.${{ github.run_number }}"
+          OUT="Gallery-plus-${VERSION_NAME}-arm64-v8a.apk"
+          cp "$APK" "$OUT"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+          "$APKSIGNER" verify --print-certs "$OUT" | head -n 3
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.file }}
+          path: ${{ steps.apk.outputs.file }}
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "${{ steps.apk.outputs.file }}" \
+            --title "${GITHUB_REF_NAME} (${{ steps.apk.outputs.version }})" \
+            --notes-file <(git log -1 --format=%B) \
+            --target "${GITHUB_SHA}"

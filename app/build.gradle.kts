@@ -23,7 +23,11 @@ fun hasSigningVars(): Boolean {
             && providers.environmentVariable("SIGNING_STORE_PASSWORD").orNull != null
 }
 
-val baseVersionCode = project.property("VERSION_CODE").toString().toInt()
+// fork: own versioning so releases always upgrade in place (upstream VERSION_CODE * 10000 + CI build number * 10 + ABI)
+val upstreamVersionCode = project.property("VERSION_CODE").toString().toInt()
+val buildNumber = providers.gradleProperty("BUILD_NUMBER").map(String::toInt).getOrElse(0)
+val baseVersionCode = upstreamVersionCode * 10000 + buildNumber * 10
+val forkVersionName = "${project.property("VERSION_NAME")}-cap.$buildNumber"
 val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
 val abiSplits = providers.gradleProperty("ABI_SPLITS").map(String::toBoolean).getOrElse(false)
 
@@ -35,10 +39,10 @@ android {
     compileSdk = project.libs.versions.app.build.compileSDKVersion.get().toInt()
 
     defaultConfig {
-        applicationId = project.property("APP_ID").toString()
+        applicationId = project.property("APPLICATION_ID").toString()
         minSdk = project.libs.versions.app.build.minimumSDK.get().toInt()
         targetSdk = project.libs.versions.app.build.targetSDK.get().toInt()
-        versionName = project.property("VERSION_NAME").toString()
+        versionName = forkVersionName
         versionCode = baseVersionCode
     }
 
