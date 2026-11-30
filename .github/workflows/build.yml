@@ -1,11 +1,10 @@
 name: Build & Release
 
-# - push to branch `custom`: build a signed arm64 APK and attach it as a workflow artifact (CI check)
-# - push a tag `v*`:       build and publish a GitHub Release with the arm64-v8a APK
+# - push to branch `custom`:  build a signed arm64 APK and attach it as a workflow artifact (CI check)
+# - push to branch `release`: build and publish a GitHub Release (tag v<versionName>) with the arm64-v8a APK
 on:
   push:
-    branches: [custom]
-    tags: ["v*"]
+    branches: [custom, release]
     paths-ignore:
       - "**.md"
       - "fastlane/**"
@@ -78,11 +77,13 @@ jobs:
           retention-days: 14
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" "${{ steps.apk.outputs.file }}" \
-            --title "${GITHUB_REF_NAME} (${{ steps.apk.outputs.version }})" \
-            --notes-file <(git log -1 --format=%B) \
+          TAG="v${{ steps.apk.outputs.version }}"
+          git log -1 --format=%B > notes.txt
+          gh release create "$TAG" "${{ steps.apk.outputs.file }}" \
+            --title "Gallery+ ${{ steps.apk.outputs.version }}" \
+            --notes-file notes.txt \
             --target "${GITHUB_SHA}"
