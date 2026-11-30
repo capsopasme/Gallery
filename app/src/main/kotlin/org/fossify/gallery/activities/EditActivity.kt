@@ -182,7 +182,7 @@ class EditActivity : BaseCropActivity() {
     private fun setupOptionsMenu() {
         if (config.editorOverwriteByDefault && !isCropIntent) {
             binding.editorToolbar.menu.findItem(R.id.save_as)?.setTitle(R.string.overwrite_original)
-            binding.editorToolbar.menu.findItem(R.id.overwrite_original)?.setTitle(R.string.save_as)
+            binding.editorToolbar.menu.findItem(R.id.overwrite_original)?.setTitle(org.fossify.commons.R.string.save_as)
         }
         binding.editorToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
