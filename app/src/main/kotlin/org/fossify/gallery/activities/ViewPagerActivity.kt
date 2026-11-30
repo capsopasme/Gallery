@@ -159,6 +159,7 @@ import org.fossify.gallery.helpers.ROTATE_BY_ASPECT_RATIO
 import org.fossify.gallery.helpers.ROTATE_BY_DEVICE_ROTATION
 import org.fossify.gallery.helpers.ROTATE_BY_SYSTEM_SETTING
 import org.fossify.gallery.helpers.SHOW_ALL
+import org.fossify.gallery.helpers.MediaChangeTracker
 import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.SHOW_NEXT_ITEM
 import org.fossify.gallery.helpers.SHOW_PREV_ITEM
@@ -208,6 +209,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     private var mIsOrientationLocked = false
 
     private var mMediaFiles = ArrayList<Medium>()
+    private var mGridStamp: MediaChangeTracker.Stamp? = null
     private var mFavoritePaths = ArrayList<String>()
     private var mIgnoredPaths = ArrayList<String>()
     private var mOriginalBrightness: Float? = null
@@ -232,6 +234,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
         window.decorView.setBackgroundColor(getProperBackgroundColor())
         (MediaActivity.mMedia.clone() as ArrayList<ThumbnailItem>).filterIsInstanceTo(mMediaFiles, Medium::class.java)
+        mGridStamp = MediaActivity.mMediaStamp
 
         requestMediaPermissions {
             initViewPager(
@@ -510,7 +513,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             gotMedia(mMediaFiles as ArrayList<ThumbnailItem>, refetchViewPagerPosition = true)
         }
 
-        refreshViewPager(true)
+        // fork: the grid we came from just finished a complete scan and nothing changed since -> don't scan again
+        val gridListIsFresh = mMediaFiles.size > 1 && !isExternalIntent() && MediaChangeTracker.isStillFresh(this, mGridStamp)
+        if (!gridListIsFresh) {
+            refreshViewPager(true)
+        }
         binding.viewPager.offscreenPageLimit = 2
 
         if (config.blackBackground) {

@@ -57,7 +57,7 @@ class MediaFetcher(val context: Context) {
             if (curMedia.isEmpty()) {
                 val newMedia = getMediaInFolder(
                     curPath, isPickImage, isPickVideo, filterMedia, getProperDateTaken, getProperLastModified, getProperFileSize,
-                    favoritePaths, getVideoDurations, lastModifieds.clone() as HashMap<String, Long>, dateTakens.clone() as HashMap<String, Long>
+                    favoritePaths, getVideoDurations, lastModifieds, dateTakens
                 )
 
                 if (curPath == FAVORITES && isRPlus() && !isExternalStorageManager()) {
@@ -382,21 +382,19 @@ class MediaFetcher(val context: Context) {
                 }
             } else {
                 var lastModified: Long
-                var newLastModified = lastModifieds.remove(path)
-                if (newLastModified == null) {
-                    newLastModified = if (getProperLastModified) {
-                        file.lastModified()
-                    } else {
-                        0L
-                    }
+                // fork: read-only lookups (no per-folder map copies needed) and always keep a real
+                // last-modified value when MediaStore has one, so thumbnails never stat files on the UI thread
+                lastModified = lastModifieds[path] ?: if (getProperLastModified) {
+                    file.lastModified()
+                } else {
+                    0L
                 }
-                lastModified = newLastModified
 
                 var dateTaken = lastModified
                 val videoDuration = if (getVideoDurations && isVideo) context.getDuration(path) ?: 0 else 0
 
                 if (getProperDateTaken) {
-                    var newDateTaken = dateTakens.remove(path)
+                    var newDateTaken = dateTakens[path]
                     if (newDateTaken == null) {
                         newDateTaken = if (getProperLastModified) {
                             lastModified
@@ -657,9 +655,12 @@ class MediaFetcher(val context: Context) {
         )
 
         val uri = Files.getContentUri("external")
+        // fork: only images, the old query walked every file MediaStore knows about
+        val selection = "${Files.FileColumns.MIME_TYPE} LIKE ?"
+        val selectionArgs = arrayOf("image/%")
 
         try {
-            context.queryCursor(uri, projection) { cursor ->
+            context.queryCursor(uri, projection, selection, selectionArgs) { cursor ->
                 try {
                     val dateTaken = cursor.getLongValue(Images.Media.DATE_TAKEN)
                     if (dateTaken != 0L) {
@@ -716,9 +717,11 @@ class MediaFetcher(val context: Context) {
         )
 
         val uri = Files.getContentUri("external")
+        val selection = "${Files.FileColumns.MIME_TYPE} LIKE ?"
+        val selectionArgs = arrayOf("image/%")
 
         try {
-            context.queryCursor(uri, projection) { cursor ->
+            context.queryCursor(uri, projection, selection, selectionArgs) { cursor ->
                 try {
                     val lastModified = cursor.getLongValue(Images.Media.DATE_MODIFIED) * 1000
                     if (lastModified != 0L) {

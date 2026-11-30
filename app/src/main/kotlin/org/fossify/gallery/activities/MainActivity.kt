@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.database.ContentObserver
 import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
@@ -114,6 +116,7 @@ import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.helpers.DIRECTORY
+import org.fossify.gallery.helpers.MediaChangeTracker
 import org.fossify.gallery.helpers.GET_ANY_INTENT
 import org.fossify.gallery.helpers.GET_IMAGE_INTENT
 import org.fossify.gallery.helpers.GET_VIDEO_INTENT
@@ -141,7 +144,6 @@ import org.fossify.gallery.helpers.getDefaultFileFilter
 import org.fossify.gallery.helpers.getPermissionToRequest
 import org.fossify.gallery.helpers.getPermissionsToRequest
 import org.fossify.gallery.interfaces.DirectoryOperationsListener
-import org.fossify.gallery.jobs.NewPhotoFetcher
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import java.io.File
@@ -157,6 +159,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         private const val PICK_MEDIA = 2
         private const val PICK_WALLPAPER = 3
         private const val LAST_MEDIA_CHECK_PERIOD = 3000L
+        private const val MEDIA_CHANGE_DEBOUNCE_MS = 1500L
+        private const val DIRS_STAMP_KEY = "main_directories"
+    }
+
+    // fork: event-driven refresh instead of polling MediaStore every 3 seconds
+    private var mPendingDirsStamp: MediaChangeTracker.Stamp? = null
+    private var mLoadedDirsStamp: MediaChangeTracker.Stamp? = null
+    private val mObserverHandler = Handler(Looper.getMainLooper())
+    private val mMediaObserver = object : ContentObserver(mObserverHandler) {
+        override fun onChange(selfChange: Boolean) {
+            mObserverHandler.removeCallbacks(mMediaChangedCheck)
+            mObserverHandler.postDelayed(mMediaChangedCheck, MEDIA_CHANGE_DEBOUNCE_MS)
+        }
+    }
+    private val mMediaChangedCheck = Runnable {
+        if (!isDestroyed && !isFinishing && !MediaChangeTracker.isStillFresh(this, mLoadedDirsStamp)) {
+            getDirectories()
+        }
     }
 
     private var mIsPickImageIntent = false
@@ -210,7 +230,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             config.tempSkipRecycleBin = false
             removeTempFolder()
             checkRecycleBinItems()
-            startNewPhotoFetcher()
+            cancelLegacyPhotoFetcherJob()
         }
 
         mIsPickImageIntent = isPickImageIntent(intent)
@@ -344,6 +364,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             tryLoadGallery()
         }
 
+        try {
+            contentResolver.registerContentObserver(Images.Media.EXTERNAL_CONTENT_URI, true, mMediaObserver)
+        } catch (ignored: Exception) {
+        }
+
         if (config.searchAllFilesByDefault) {
             binding.mainMenu.updateHintText(getString(org.fossify.commons.R.string.search_files))
         } else {
@@ -357,6 +382,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mIsGettingDirs = false
         storeStateVariables()
         mLastMediaHandler.removeCallbacksAndMessages(null)
+        mObserverHandler.removeCallbacks(mMediaChangedCheck)
+        try {
+            contentResolver.unregisterContentObserver(mMediaObserver)
+        } catch (ignored: Exception) {
+        }
     }
 
     override fun onStop() {
@@ -534,10 +564,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun startNewPhotoFetcher() {
-        val photoFetcher = NewPhotoFetcher()
-        if (!photoFetcher.isScheduled(applicationContext)) {
-            photoFetcher.scheduleJob(applicationContext)
+    // fork: the content-triggered background job woke the app on every media change made by any app.
+    // Media is now refreshed only while the gallery is visible; make sure no job from an older build lingers.
+    private fun cancelLegacyPhotoFetcherJob() {
+        try {
+            getSystemService(android.app.job.JobScheduler::class.java)?.cancel(1)
+        } catch (ignored: Exception) {
         }
     }
 
@@ -614,7 +646,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
             if (config.showAll) {
                 showAllMedia()
-            } else {
+            } else if (getRecyclerAdapter() == null || !MediaChangeTracker.isStillFresh(this, mLoadedDirsStamp)) {
                 getDirectories()
             }
 
@@ -629,6 +661,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         mShouldStopFetching = true
         mIsGettingDirs = true
+        mPendingDirsStamp = MediaChangeTracker.stamp(this, DIRS_STAMP_KEY)
         val getImages = mIsPickImageIntent || mIsGetImageContentIntent
         val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
 
@@ -1373,9 +1406,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         mLoadedInitialPhotos = true
-        if (config.appRunCount > 1) {
-            checkLastMediaChanged()
-        }
+        mLoadedDirsStamp = mPendingDirsStamp
 
         runOnUiThread {
             binding.directoriesRefreshLayout.isRefreshing = false
@@ -1612,29 +1643,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mLatestMediaDateId = getLatestMediaByDateId()
             }
         }
-    }
-
-    private fun checkLastMediaChanged() {
-        if (isDestroyed) {
-            return
-        }
-
-        mLastMediaHandler.postDelayed({
-            ensureBackgroundThread {
-                val mediaId = getLatestMediaId()
-                val mediaDateId = getLatestMediaByDateId()
-                if (mLatestMediaId != mediaId || mLatestMediaDateId != mediaDateId) {
-                    mLatestMediaId = mediaId
-                    mLatestMediaDateId = mediaDateId
-                    runOnUiThread {
-                        getDirectories()
-                    }
-                } else {
-                    mLastMediaHandler.removeCallbacksAndMessages(null)
-                    checkLastMediaChanged()
-                }
-            }
-        }, LAST_MEDIA_CHECK_PERIOD)
     }
 
     private fun checkRecycleBinItems() {

@@ -108,6 +108,7 @@ class SettingsActivity : SimpleActivity() {
         setupClearCache()
         setupExportFavorites()
         setupImportFavorites()
+        hideVideoSettings()
         setupExportSettings()
         setupImportSettings()
 
@@ -1151,6 +1152,22 @@ class SettingsActivity : SimpleActivity() {
         toast(if (configValues.size > 0) org.fossify.commons.R.string.settings_imported_successfully else org.fossify.commons.R.string.no_entries_for_importing)
         runOnUiThread {
             setupSettingItems()
+        }
+    }
+
+    // fork: this build never shows videos, so the video section is meaningless
+    private fun hideVideoSettings() {
+        binding.apply {
+            arrayOf(
+                settingsVideosLabel,
+                settingsAutoplayVideosHolder,
+                settingsRememberLastVideoPositionHolder,
+                settingsLoopVideosHolder,
+                settingsOpenVideosOnSeparateScreenHolder,
+                settingsAllowVideoGesturesHolder,
+                settingsOnVideoTapHolder,
+                settingsVideosDivider
+            ).forEach { it.beGone() }
         }
     }
 }

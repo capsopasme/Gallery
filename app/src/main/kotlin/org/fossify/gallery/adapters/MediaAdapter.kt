@@ -45,6 +45,7 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.commons.helpers.VIEW_TYPE_LIST
 import org.fossify.commons.helpers.ensureBackgroundThread
+import androidx.recyclerview.widget.DiffUtil
 import org.fossify.commons.helpers.isRPlus
 import org.fossify.commons.helpers.sumByLong
 import org.fossify.commons.models.FileDirItem
@@ -114,6 +115,8 @@ class MediaAdapter(
     private val isListViewType = viewType == VIEW_TYPE_LIST
     private var rotatedImagePaths = ArrayList<String>()
     private var currentMediaHash = media.hashCode()
+    private var diffGeneration = 0      // fork: newest pending diff wins
+    private var localMutations = 0      // fork: bumped when the list is edited in place (e.g. delete)
     private val hasOTGConnected = activity.hasOTGConnected()
 
     private var scrollHorizontally = config.scrollHorizontally
@@ -609,6 +612,7 @@ class MediaAdapter(
                 }
 
                 media.removeAll(removeMedia)
+                localMutations++
                 listener?.tryDeleteFiles(fileDirItems, skipRecycleBin)
                 listener?.updateMediaGridDecoration(media)
                 removeSelectedItems(positions)
@@ -625,13 +629,90 @@ class MediaAdapter(
 
     private fun getItemWithKey(key: Int): Medium? = media.firstOrNull { (it as? Medium)?.path?.hashCode() == key } as? Medium
 
+    // fork: diff in the background and dispatch fine-grained updates instead of rebinding every cell
+    // (no flashing, thumbnails are not reloaded, an active multi-selection survives a refresh)
     fun updateMedia(newMedia: ArrayList<ThumbnailItem>) {
         val thumbnailItems = newMedia.clone() as ArrayList<ThumbnailItem>
-        if (thumbnailItems.hashCode() != currentMediaHash) {
-            currentMediaHash = thumbnailItems.hashCode()
-            media = thumbnailItems
-            notifyDataSetChanged()
+        val newHash = thumbnailItems.hashCode()
+        if (newHash == currentMediaHash) {
+            return
+        }
+
+        currentMediaHash = newHash
+        val generation = ++diffGeneration
+        val oldItems = ArrayList(media)
+        val mutationsAtStart = localMutations
+        if (oldItems.isEmpty() || thumbnailItems.isEmpty()) {
+            applyFullUpdate(thumbnailItems)
+            return
+        }
+
+        ensureBackgroundThread {
+            val result = try {
+                DiffUtil.calculateDiff(ThumbnailDiffCallback(oldItems, thumbnailItems), false)
+            } catch (e: Exception) {
+                null
+            }
+
+            activity.runOnUiThread {
+                if (generation != diffGeneration || activity.isDestroyed || activity.isFinishing) {
+                    return@runOnUiThread
+                }
+
+                if (result == null || mutationsAtStart != localMutations) {
+                    applyFullUpdate(thumbnailItems)
+                } else {
+                    media = thumbnailItems
+                    result.dispatchUpdatesTo(this)
+                    dropVanishedSelection()
+                }
+            }
+        }
+    }
+
+    private fun applyFullUpdate(thumbnailItems: ArrayList<ThumbnailItem>) {
+        media = thumbnailItems
+        notifyDataSetChanged()
+        dropVanishedSelection()
+    }
+
+    private fun dropVanishedSelection() {
+        if (selectedKeys.isEmpty()) {
+            return
+        }
+
+        val existing = media.mapNotNullTo(HashSet()) { (it as? Medium)?.path?.hashCode() }
+        if (!existing.containsAll(selectedKeys)) {
             finishActMode()
+        }
+    }
+
+    private class ThumbnailDiffCallback(
+        private val oldItems: List<ThumbnailItem>,
+        private val newItems: List<ThumbnailItem>
+    ) : DiffUtil.Callback() {
+        override fun getOldListSize() = oldItems.size
+
+        override fun getNewListSize() = newItems.size
+
+        override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+            val old = oldItems[oldItemPosition]
+            val new = newItems[newItemPosition]
+            return when {
+                old is Medium && new is Medium -> old.path == new.path
+                old is ThumbnailSection && new is ThumbnailSection -> old.title == new.title
+                else -> false
+            }
+        }
+
+        override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+            val old = oldItems[oldItemPosition]
+            val new = newItems[newItemPosition]
+            return if (old is Medium && new is Medium) {
+                old == new && old.gridPosition == new.gridPosition
+            } else {
+                old == new
+            }
         }
     }
 
@@ -738,6 +819,8 @@ class MediaAdapter(
                 }
             )
 
+            // fork: the error placeholder switches to CENTER; recycled cells must not keep it
+            mediumThumbnail.scaleType = ImageView.ScaleType.FIT_CENTER
             activity.loadImage(
                 type = medium.type,
                 path = path,

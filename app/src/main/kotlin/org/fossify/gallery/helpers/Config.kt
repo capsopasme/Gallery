@@ -234,9 +234,10 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(BLACK_BACKGROUND, true)
         set(blackBackground) = prefs.edit().putBoolean(BLACK_BACKGROUND, blackBackground).apply()
 
+    // fork: videos are handled by an external player and never shown here
     var filterMedia: Int
-        get() = prefs.getInt(FILTER_MEDIA, getDefaultFileFilter())
-        set(filterMedia) = prefs.edit().putInt(FILTER_MEDIA, filterMedia).apply()
+        get() = (prefs.getInt(FILTER_MEDIA, getDefaultFileFilter()) and TYPE_VIDEOS.inv()).let { if (it == 0) TYPE_IMAGES else it }
+        set(filterMedia) = prefs.edit().putInt(FILTER_MEDIA, filterMedia and TYPE_VIDEOS.inv()).apply()
 
     var dirColumnCnt: Int
         get() = prefs.getInt(getDirectoryColumnsField(), getDefaultDirectoryColumnCount())

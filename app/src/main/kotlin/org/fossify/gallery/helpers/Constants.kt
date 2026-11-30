@@ -271,9 +271,5 @@ fun getPermissionsToRequest(): Collection<Int> {
         permissions.add(PERMISSION_MEDIA_LOCATION)
     }
 
-    if (isTiramisuPlus()) {
-        permissions.add(PERMISSION_READ_MEDIA_VIDEO)
-    }
-
     return permissions
 }

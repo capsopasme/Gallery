@@ -4,7 +4,10 @@ import android.app.WallpaperManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.database.ContentObserver
 import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.RelativeLayout
 import androidx.core.net.toUri
@@ -99,6 +102,7 @@ import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
+import org.fossify.gallery.helpers.MediaChangeTracker
 import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
@@ -117,6 +121,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override var isSearchBarEnabled = true
     
     private val LAST_MEDIA_CHECK_PERIOD = 3000L
+    private val MEDIA_CHANGE_DEBOUNCE_MS = 1500L
 
     private var mPath = ""
     private var mIsGetImageIntent = false
@@ -150,6 +155,26 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     companion object {
         var mMedia = ArrayList<ThumbnailItem>()
+
+        // fork: stamp of the scan that produced mMedia, lets the viewer skip a redundant full re-scan
+        var mMediaStamp: MediaChangeTracker.Stamp? = null
+    }
+
+    // fork: this instance's own list/stamp (mMedia is shared by every MediaActivity on the back stack)
+    private var mMyMedia = ArrayList<ThumbnailItem>()
+    private var mLoadedStamp: MediaChangeTracker.Stamp? = null
+    private val mObserverHandler = Handler(Looper.getMainLooper())
+    private val mMediaObserver = object : ContentObserver(mObserverHandler) {
+        override fun onChange(selfChange: Boolean) {
+            // debounce bursts (camera, downloads) into a single check
+            mObserverHandler.removeCallbacks(mMediaChangedCheck)
+            mObserverHandler.postDelayed(mMediaChangedCheck, MEDIA_CHANGE_DEBOUNCE_MS)
+        }
+    }
+    private val mMediaChangedCheck = Runnable {
+        if (!isDestroyed && !isFinishing && !MediaChangeTracker.isStillFresh(this, mLoadedStamp)) {
+            getMedia()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -236,6 +261,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         refreshMenuItems()
+        if (mMyMedia.isNotEmpty()) {
+            mMedia = mMyMedia
+            mMediaStamp = mLoadedStamp
+        }
+        registerMediaObserver()
 
         binding.mediaFastscroller.updateColors(primaryColor)
         binding.mediaRefreshLayout.isEnabled = config.enablePullToRefresh
@@ -272,10 +302,33 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaRefreshLayout.isRefreshing = false
         storeStateVariables()
         mLastMediaHandler.removeCallbacksAndMessages(null)
+        unregisterMediaObserver()
 
         if (!mMedia.isEmpty()) {
             mCurrAsyncTask?.stopFetching()
         }
+    }
+
+    private fun registerMediaObserver() {
+        try {
+            contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mMediaObserver)
+        } catch (ignored: Exception) {
+        }
+    }
+
+    private fun unregisterMediaObserver() {
+        mObserverHandler.removeCallbacks(mMediaChangedCheck)
+        try {
+            contentResolver.unregisterContentObserver(mMediaObserver)
+        } catch (ignored: Exception) {
+        }
+    }
+
+    private fun stampKey() = if (mShowAll) SHOW_ALL else mPath
+
+    // fork: nothing changed since our last complete scan -> keep the grid as it is (no re-scan on every resume)
+    private fun canSkipReload(): Boolean {
+        return mMyMedia.isNotEmpty() && getMediaAdapter() != null && MediaChangeTracker.isStillFresh(this, mLoadedStamp)
     }
 
     override fun onStop() {
@@ -487,7 +540,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 mShowLoadingIndicator = false
             }
 
-            getMedia()
+            if (!canSkipReload()) {
+                getMedia()
+            }
             setupLayoutManager()
         }
     }
@@ -540,29 +595,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
         val scrollHorizontally = config.scrollHorizontally && viewType == VIEW_TYPE_GRID
         binding.mediaFastscroller.setScrollVertically(!scrollHorizontally)
-    }
-
-    private fun checkLastMediaChanged() {
-        if (isDestroyed || config.getFolderSorting(mPath) and SORT_BY_RANDOM != 0) {
-            return
-        }
-
-        mLastMediaHandler.removeCallbacksAndMessages(null)
-        mLastMediaHandler.postDelayed({
-            ensureBackgroundThread {
-                val mediaId = getLatestMediaId()
-                val mediaDateId = getLatestMediaByDateId()
-                if (mLatestMediaId != mediaId || mLatestMediaDateId != mediaDateId) {
-                    mLatestMediaId = mediaId
-                    mLatestMediaDateId = mediaDateId
-                    runOnUiThread {
-                        getMedia()
-                    }
-                } else {
-                    checkLastMediaChanged()
-                }
-            }
-        }, LAST_MEDIA_CHECK_PERIOD)
     }
 
     private fun showSortingDialog() {
@@ -682,6 +714,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun startAsyncTask() {
         mCurrAsyncTask?.stopFetching()
+        val stamp = MediaChangeTracker.stamp(this, stampKey())
         mCurrAsyncTask = GetMediaAsynctask(
             context = applicationContext,
             mPath = mPath,
@@ -693,7 +726,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 val oldMedia = mMedia.clone() as ArrayList<ThumbnailItem>
                 val newMedia = it
                 try {
-                    gotMedia(newMedia, false)
+                    gotMedia(newMedia, false, stamp)
 
                     // remove cached files that are no longer valid for whatever reason
                     val newPaths = newMedia.mapNotNull { it as? Medium }.map { it.path }
@@ -1002,10 +1035,16 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         )
     }
 
-    private fun gotMedia(media: ArrayList<ThumbnailItem>, isFromCache: Boolean) {
+    private fun gotMedia(media: ArrayList<ThumbnailItem>, isFromCache: Boolean, stamp: MediaChangeTracker.Stamp? = null) {
         mIsGettingMedia = false
-        checkLastMediaChanged()
         mMedia = media
+        mMyMedia = media
+        if (!isFromCache) {
+            mLoadedStamp = stamp
+            mMediaStamp = stamp
+        } else {
+            mMediaStamp = null
+        }
 
         runOnUiThread {
             binding.loadingIndicator.hide()
@@ -1020,8 +1059,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             setupAdapter()
         }
 
-        mLatestMediaId = getLatestMediaId()
-        mLatestMediaDateId = getLatestMediaByDateId()
         if (!isFromCache) {
             val mediaToInsert = mMedia
                 .filter { it is Medium && it.deletedTS == 0L }.map { it as Medium }
