@@ -103,6 +103,7 @@ import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.MediaChangeTracker
+import org.fossify.gallery.helpers.PinchZoomHelper
 import org.fossify.gallery.helpers.HiddenStore
 import org.fossify.gallery.helpers.HiddenSession
 import org.fossify.gallery.helpers.SHOW_HIDDEN_SPACE
@@ -184,6 +185,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        PinchZoomHelper.attach(binding.mediaGrid) { mZoomListener }
 
         intent.apply {
             mIsGetImageIntent = getBooleanExtra(GET_IMAGE_INTENT, false)
@@ -638,7 +640,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                     itemClicked(it.path)
                 }
             }.apply {
-                setupZoomListener(mZoomListener)
+                setupZoomListener(null) // fork: PinchZoomHelper handles pinch
                 binding.mediaGrid.adapter = this
             }
 

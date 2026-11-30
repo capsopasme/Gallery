@@ -177,13 +177,15 @@ class PhotoFragment : ViewPagerFragment() {
             })
 
             gifView.setOnTouchListener { v, event ->
-                // fork: vertical gestures (down = close if enabled, up = properties) only when not zoomed in
+                // fork: long press = properties (any zoom), swipe down = close only when not zoomed in
+                handleLongPress(event)
                 if (gifViewFrame.controller.state.zoom == 1f) handleEvent(event)
                 false
             }
 
             setupGesturesViewStateListener()
             gesturesView.setOnTouchListener { v, event ->
+                handleLongPress(event)
                 if (abs(mCurrentGestureViewZoom - mInitialZoom) < MAX_ZOOM_EQUALITY_TOLERANCE) {
                     handleEvent(event)
                 }
@@ -191,6 +193,7 @@ class PhotoFragment : ViewPagerFragment() {
             }
 
             subsamplingView.setOnTouchListener { v, event ->
+                handleLongPress(event)
                 if (subsamplingView.isZoomedOut()) handleEvent(event)
                 false
             }
@@ -941,6 +944,9 @@ class PhotoFragment : ViewPagerFragment() {
     }
 
     private fun photoClicked() {
+        if (wasLongPressJustNow()) {
+            return // the finger lifted after a long press, not a tap
+        }
         listener?.fragmentClicked()
     }
 

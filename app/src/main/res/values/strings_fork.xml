@@ -24,4 +24,5 @@
     <string name="applying_edits">Applying changes…</string>
     <string name="save_as_copy_required">This format can\'t be overwritten safely, saving a copy instead</string>
     <string name="edit_save_incomplete">Saving failed, the edited image was kept at %s</string>
+    <string name="editor_overwrite_by_default">Editor: the save button overwrites the original</string>
 </resources>

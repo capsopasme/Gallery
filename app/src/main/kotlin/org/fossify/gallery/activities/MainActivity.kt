@@ -117,6 +117,7 @@ import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.MediaChangeTracker
+import org.fossify.gallery.helpers.PinchZoomHelper
 import org.fossify.gallery.helpers.HiddenSession
 import org.fossify.gallery.helpers.GET_ANY_INTENT
 import org.fossify.gallery.helpers.GET_IMAGE_INTENT
@@ -222,6 +223,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        PinchZoomHelper.attach(binding.directoriesGrid) { mZoomListener }
         appLaunched(BuildConfig.APPLICATION_ID)
 
         if (savedInstanceState == null) {
@@ -1546,7 +1548,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     setupAdapter(mDirs, "")
                 }
             }.apply {
-                setupZoomListener(mZoomListener)
+                setupZoomListener(null) // fork: PinchZoomHelper handles pinch
                 runOnUiThread {
                     binding.directoriesGrid.adapter = this
                     setupScrollDirection()

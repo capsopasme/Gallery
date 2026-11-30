@@ -4,7 +4,11 @@ import android.graphics.Point
 import android.provider.MediaStore
 import android.provider.MediaStore.Files
 import android.provider.MediaStore.Images
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.exifinterface.media.ExifInterface
 import androidx.fragment.app.Fragment
 import org.fossify.commons.extensions.*
@@ -14,8 +18,7 @@ import org.fossify.gallery.models.Medium
 import java.io.File
 import com.awxkee.jxlcoder.JxlCoder
 
-private const val SWIPE_UP_MIN_DP = 72f
-private const val MAX_SWIPE_UP_GESTURE_DURATION = 600L
+private const val LONG_PRESS_CLICK_SUPPRESS_MS = 800L
 
 abstract class ViewPagerFragment : Fragment() {
     var listener: FragmentListener? = null
@@ -45,8 +48,8 @@ abstract class ViewPagerFragment : Fragment() {
 
         fun isFullScreen(): Boolean
 
-        // fork: swipe up on an unzoomed photo
-        fun swipedUp() {}
+        // fork: long press on a photo
+        fun photoLongPressed() {}
     }
 
     fun getMediumExtendedDetails(medium: Medium): String {
@@ -165,9 +168,44 @@ abstract class ViewPagerFragment : Fragment() {
         return result.trimStart(',').trim()
     }
 
-    private fun swipeUpThreshold(): Float {
-        val density = resources.displayMetrics.density
-        return maxOf(mCloseDownThreshold, SWIPE_UP_MIN_DP * density)
+    // fork: long press -> properties. Own timer so it works the same on all three image views.
+    private val longPressHandler = Handler(Looper.getMainLooper())
+    private var longPressDownX = 0f
+    private var longPressDownY = 0f
+    private var lastLongPressAt = 0L
+    private val longPressRunnable = Runnable {
+        if (isAdded) {
+            lastLongPressAt = System.currentTimeMillis()
+            view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            listener?.photoLongPressed()
+        }
+    }
+
+    protected fun wasLongPressJustNow() = System.currentTimeMillis() - lastLongPressAt < LONG_PRESS_CLICK_SUPPRESS_MS
+
+    protected fun handleLongPress(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                longPressDownX = event.rawX
+                longPressDownY = event.rawY
+                longPressHandler.removeCallbacks(longPressRunnable)
+                longPressHandler.postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val slop = ViewConfiguration.get(requireContext()).scaledTouchSlop
+                if (Math.abs(event.rawX - longPressDownX) > slop || Math.abs(event.rawY - longPressDownY) > slop) {
+                    longPressHandler.removeCallbacks(longPressRunnable)
+                }
+            }
+
+            else -> longPressHandler.removeCallbacks(longPressRunnable) // up, cancel, second finger
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        longPressHandler.removeCallbacks(longPressRunnable)
     }
 
     protected fun handleEvent(event: MotionEvent) {
@@ -199,8 +237,6 @@ abstract class ViewPagerFragment : Fragment() {
                 if (!mIgnoreCloseDown && isVertical && (diffY < -mCloseDownThreshold) && gestureDuration < MAX_CLOSE_DOWN_GESTURE_DURATION && mAllowDownGesture) {
                     activity?.finish()
                     activity?.overridePendingTransition(0, org.fossify.commons.R.anim.slide_down)
-                } else if (!mIgnoreCloseDown && isVertical && diffY > swipeUpThreshold() && gestureDuration < MAX_SWIPE_UP_GESTURE_DURATION) {
-                    listener?.swipedUp()
                 }
                 mIgnoreCloseDown = false
                 mTracking = false

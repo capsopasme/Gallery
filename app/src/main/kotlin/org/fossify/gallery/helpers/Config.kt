@@ -35,12 +35,38 @@ class Config(context: Context) : BaseConfig(context) {
     fun getFolderGrouping(path: String): Int {
         // fork: the hidden space is grouped by month unless the user picked something else
         // and so is "show all folders content" (like Aves)
-        val default = if (path == HIDDEN_SPACE || path == SHOW_ALL) GROUP_BY_DATE_TAKEN_MONTHLY or GROUP_DESCENDING else groupBy
+        // These two always use their own key, so a global/imported "daily" setting can't override them.
+        val default = if (isMonthlyByDefault(path)) GROUP_BY_DATE_TAKEN_MONTHLY or GROUP_DESCENDING else groupBy
         var groupBy = prefs.getInt(GROUP_FOLDER_PREFIX + path.lowercase(Locale.getDefault()), default)
         if (path != SHOW_ALL && groupBy and GROUP_BY_FOLDER != 0) {
             groupBy -= GROUP_BY_FOLDER + 1
         }
         return groupBy
+    }
+
+    fun isMonthlyByDefault(path: String) = path == HIDDEN_SPACE || path == SHOW_ALL
+
+    /** fork: one-off switch of existing day-based date groupings to month-based ones (user preference). */
+    fun migrateGroupingToMonthly() {
+        if (prefs.getBoolean("fork_monthly_grouping_migrated", false)) {
+            return
+        }
+
+        fun toMonthly(value: Int): Int {
+            var result = value
+            if (result and GROUP_BY_DATE_TAKEN_DAILY != 0) result = result - GROUP_BY_DATE_TAKEN_DAILY + GROUP_BY_DATE_TAKEN_MONTHLY
+            if (result and GROUP_BY_LAST_MODIFIED_DAILY != 0) result = result - GROUP_BY_LAST_MODIFIED_DAILY + GROUP_BY_LAST_MODIFIED_MONTHLY
+            return result
+        }
+
+        val editor = prefs.edit()
+        editor.putInt(GROUP_BY, toMonthly(groupBy))
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(GROUP_FOLDER_PREFIX) && value is Int) {
+                editor.putInt(key, toMonthly(value))
+            }
+        }
+        editor.putBoolean("fork_monthly_grouping_migrated", true).apply()
     }
 
     fun removeFolderGrouping(path: String) {
@@ -72,6 +98,11 @@ class Config(context: Context) : BaseConfig(context) {
     // fork: hidden items are never mixed into normal lists any more, they live in the hidden space only
     val shouldShowHidden: Boolean
         get() = false
+
+    // fork: editor save button overwrites the original (the overflow menu offers "save as")
+    var editorOverwriteByDefault: Boolean
+        get() = prefs.getBoolean("editor_overwrite_by_default", true)
+        set(value) = prefs.edit().putBoolean("editor_overwrite_by_default", value).apply()
 
     var hiddenImportDone: Boolean
         get() = prefs.getBoolean(HIDDEN_IMPORT_DONE, false)

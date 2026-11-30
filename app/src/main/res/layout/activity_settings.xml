@@ -863,6 +863,22 @@
 
             </RelativeLayout>
 
+            <!-- fork -->
+            <RelativeLayout
+                android:id="@+id/settings_editor_overwrite_holder"
+                style="@style/SettingsHolderSwitchStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyMaterialSwitch
+                    android:id="@+id/settings_editor_overwrite"
+                    style="@style/SettingsSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/editor_overwrite_by_default" />
+
+            </RelativeLayout>
+
             <RelativeLayout
                 android:id="@+id/settings_skip_delete_confirmation_holder"
                 style="@style/SettingsHolderSwitchStyle"

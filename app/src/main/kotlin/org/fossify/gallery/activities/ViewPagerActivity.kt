@@ -467,7 +467,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 mPath = savedPath.ifEmpty { intent.getStringExtra(PATH).orEmpty() }
 
                 // make sure "Open Recycle Bin" works well with "Show all folders content"
-                mShowAll = config.showAll && (mPath.isNotEmpty() && !mPath.startsWith(recycleBinPath))
+                mShowAll = config.showAll && !mIsHiddenSpace && (mPath.isNotEmpty() && !mPath.startsWith(recycleBinPath))
             } catch (e: Exception) {
                 showErrorToast(e)
                 finish()
@@ -1412,7 +1412,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     private fun gotMedia(thumbnailItems: ArrayList<ThumbnailItem>, ignorePlayingVideos: Boolean = false, refetchViewPagerPosition: Boolean = false) {
         val media = thumbnailItems.asSequence().filter {
-            it is Medium && !mIgnoredPaths.contains(it.path)
+            it is Medium && !mIgnoredPaths.contains(it.path) && (!mIsHiddenSpace || it.name.startsWith('.'))
         }.map { it as Medium }.toMutableList() as ArrayList<Medium>
 
         if (isDirEmpty(media) || media.hashCode() == mPrevHashcode) {
@@ -1519,10 +1519,10 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     override fun isFullScreen() = mIsFullScreen
 
-    // fork: swipe up on an unzoomed photo shows its properties in a bottom sheet
+    // fork: long press on a photo shows its properties in a bottom sheet
     private var mLastPropertiesSheetAt = 0L
 
-    override fun swipedUp() {
+    override fun photoLongPressed() {
         val path = getCurrentPath()
         val now = System.currentTimeMillis()
         if (path.isEmpty() || isFinishing || isDestroyed || mIsSlideshowActive || now - mLastPropertiesSheetAt < 500) {

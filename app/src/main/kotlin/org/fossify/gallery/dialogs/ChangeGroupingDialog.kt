@@ -21,6 +21,8 @@ class ChangeGroupingDialog(val activity: BaseSimpleActivity, val path: String = 
         currGrouping = config.getFolderGrouping(pathToUse)
         binding = DialogChangeGroupingBinding.inflate(activity.layoutInflater).apply {
             groupingDialogUseForThisFolder.isChecked = config.hasCustomGrouping(pathToUse)
+            // fork: "all media" and the hidden space always keep their own grouping
+            groupingDialogUseForThisFolder.beVisibleIf(!config.isMonthlyByDefault(pathToUse))
             groupingDialogRadioFolder.beVisibleIf(path.isEmpty())
         }
 
@@ -80,7 +82,7 @@ class ChangeGroupingDialog(val activity: BaseSimpleActivity, val path: String = 
             grouping = grouping or GROUP_SHOW_FILE_COUNT
         }
 
-        if (binding.groupingDialogUseForThisFolder.isChecked) {
+        if (binding.groupingDialogUseForThisFolder.isChecked || config.isMonthlyByDefault(pathToUse)) {
             config.saveFolderGrouping(pathToUse, grouping)
         } else {
             config.removeFolderGrouping(pathToUse)

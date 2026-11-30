@@ -21,4 +21,5 @@
     <string name="applying_edits">正在应用修改…</string>
     <string name="save_as_copy_required">该格式不能安全覆盖，改为另存副本</string>
     <string name="edit_save_incomplete">保存失败，编辑后的图片保留在 %s</string>
+    <string name="editor_overwrite_by_default">编辑器：保存按钮直接覆盖原图</string>
 </resources>

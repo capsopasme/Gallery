@@ -33,8 +33,8 @@
     <queries>
         <package android:name="org.fossify.gallery.debug" />
         <package android:name="org.fossify.gallery" />
-        <package android:name="io.github.capsopasme.gallery" />
-        <package android:name="io.github.capsopasme.gallery.debug" />
+        <package android:name="org.fossify.gallery.plus" />
+        <package android:name="org.fossify.gallery.plus.debug" />
     </queries>
 
     <uses-feature
@@ -308,7 +308,7 @@
 
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Red"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Red"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_red"
@@ -322,7 +322,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Pink"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Pink"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_pink"
@@ -336,7 +336,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Purple"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Purple"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_purple"
@@ -350,7 +350,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Deep_purple"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Deep_purple"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_deep_purple"
@@ -364,7 +364,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Indigo"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Indigo"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_indigo"
@@ -378,7 +378,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Blue"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Blue"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_blue"
@@ -392,7 +392,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Light_blue"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Light_blue"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_light_blue"
@@ -406,7 +406,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Cyan"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Cyan"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_cyan"
@@ -420,7 +420,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Teal"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Teal"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_teal"
@@ -434,7 +434,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Green"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Green"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -448,7 +448,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Light_green"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Light_green"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_light_green"
@@ -462,7 +462,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Lime"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Lime"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lime"
@@ -476,7 +476,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Yellow"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Yellow"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_yellow"
@@ -490,7 +490,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Amber"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Amber"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_amber"
@@ -504,7 +504,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Orange"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Orange"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_orange"
@@ -517,7 +517,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Deep_orange"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Deep_orange"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_deep_orange"
@@ -531,7 +531,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Brown"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Brown"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_brown"
@@ -545,7 +545,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Blue_grey"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Blue_grey"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_blue_grey"
@@ -559,7 +559,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name="io.github.capsopasme.gallery.activities.SplashActivity.Grey_black"
+            android:name="org.fossify.gallery.plus.activities.SplashActivity.Grey_black"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_grey_black"

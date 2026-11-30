@@ -31,7 +31,6 @@ import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beGoneIf
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
-import org.fossify.commons.extensions.checkAppSideloading
 import org.fossify.commons.extensions.getCompressionFormat
 import org.fossify.commons.extensions.getFileOutputStream
 import org.fossify.commons.extensions.getFilenameFromPath
@@ -71,6 +70,7 @@ import org.fossify.gallery.extensions.resolveUriScheme
 import org.fossify.gallery.extensions.showContentDescriptionOnLongClick
 import org.fossify.gallery.extensions.writeBitmapToCache
 import org.fossify.gallery.extensions.writeExif
+import org.fossify.gallery.helpers.HiddenStore
 import org.fossify.gallery.helpers.ASPECT_RATIO_FOUR_THREE
 import org.fossify.gallery.helpers.ASPECT_RATIO_FREE
 import org.fossify.gallery.helpers.ASPECT_RATIO_ONE_ONE
@@ -134,6 +134,7 @@ class EditActivity : BaseCropActivity() {
     private var pendingAfterBake: (() -> Unit)? = null
     private var isInitialLoad = true
     private var wasMosaicLoaded = false
+    private var sourceFilePath: String? = null
 
     override val cropImageView: CropImageView
         get() = binding.cropImageView
@@ -152,9 +153,7 @@ class EditActivity : BaseCropActivity() {
             )
         )
 
-        if (checkAppSideloading()) {
-            return
-        }
+        // fork: no sideloading / "fake version" check in a self-built fork
 
         setupOptionsMenu()
         handlePermission(getPermissionToRequest()) {
@@ -181,10 +180,15 @@ class EditActivity : BaseCropActivity() {
     }
 
     private fun setupOptionsMenu() {
+        if (config.editorOverwriteByDefault && !isCropIntent) {
+            binding.editorToolbar.menu.findItem(R.id.save_as)?.setTitle(R.string.overwrite_original)
+            binding.editorToolbar.menu.findItem(R.id.overwrite_original)?.setTitle(R.string.save_as)
+        }
         binding.editorToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
-                R.id.save_as -> startSaveFlow(overwrite = false)
-                R.id.overwrite_original -> startSaveFlow(overwrite = true)
+                // fork: the check button follows the "overwrite by default" setting, the overflow item does the other
+                R.id.save_as -> startSaveFlow(overwrite = config.editorOverwriteByDefault && !isCropIntent)
+                R.id.overwrite_original -> startSaveFlow(overwrite = !config.editorOverwriteByDefault)
                 R.id.edit -> editWith()
                 R.id.share -> shareImage()
                 else -> return@setOnMenuItemClickListener false
@@ -227,6 +231,8 @@ class EditActivity : BaseCropActivity() {
                     && extras.get(MediaStore.EXTRA_OUTPUT) is Uri -> extras.get(MediaStore.EXTRA_OUTPUT) as Uri
             else -> uri!!
         }
+
+        sourceFilePath = uri?.takeIf { it.scheme == "file" }?.path
 
         if (isCropIntent) {
             binding.bottomEditorPrimaryActions.root.beGone()
@@ -618,7 +624,25 @@ class EditActivity : BaseCropActivity() {
     /** Proposed "save as" path that uses an extension we can actually encode. */
     private fun encodablePath(path: String): String {
         val ext = path.substringAfterLast('.', "").lowercase()
-        return if (ext in arrayOf("jpg", "jpeg", "png", "webp")) path else "${path.substringBeforeLast('.')}.jpg"
+        val encodable = if (ext in arrayOf("jpg", "jpeg", "png", "webp")) path else "${path.substringBeforeLast('.')}.jpg"
+        return keepHiddenName(encodable)
+    }
+
+    // fork: an image opened from the hidden space stays hidden - copies get a leading dot too
+    private fun isEditingHiddenImage() = sourceFilePath?.substringAfterLast('/')?.startsWith('.') == true
+
+    private fun keepHiddenName(path: String): String {
+        val name = path.substringAfterLast('/')
+        return if (isEditingHiddenImage() && !name.startsWith('.')) "${path.substringBeforeLast('/')}/.$name" else path
+    }
+
+    private fun trackHiddenResult(path: String) {
+        if (isEditingHiddenImage()) {
+            try {
+                HiddenStore.track(applicationContext, path, sourceFilePath)
+            } catch (ignored: Exception) {
+            }
+        }
     }
 
     override fun onImageCropped(bitmap: Bitmap?, error: Exception?) {
@@ -1214,6 +1238,7 @@ class EditActivity : BaseCropActivity() {
             throw java.io.IOException("rename failed")
         }
 
+        trackHiddenResult(file.absolutePath)
         setResult(RESULT_OK, intent)
         scanFinalPath(file.absolutePath)
     }
@@ -1233,6 +1258,7 @@ class EditActivity : BaseCropActivity() {
         }
 
         writeExif(oldExif, file.toUri())
+        trackHiddenResult(file.absolutePath)
         setResult(RESULT_OK, intent)
         scanFinalPath(file.absolutePath)
     }

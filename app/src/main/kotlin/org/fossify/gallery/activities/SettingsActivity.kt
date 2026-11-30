@@ -90,6 +90,7 @@ class SettingsActivity : SimpleActivity() {
         setupFileThumbnailStyle()
         setupFolderThumbnailStyle()
         setupKeepLastModified()
+        setupEditorOverwrite()
         setupEnablePullToRefresh()
         setupAllowZoomingImages()
         setupShowHighestQuality()
@@ -1152,6 +1153,14 @@ class SettingsActivity : SimpleActivity() {
         toast(if (configValues.size > 0) org.fossify.commons.R.string.settings_imported_successfully else org.fossify.commons.R.string.no_entries_for_importing)
         runOnUiThread {
             setupSettingItems()
+        }
+    }
+
+    private fun setupEditorOverwrite() {
+        binding.settingsEditorOverwrite.isChecked = config.editorOverwriteByDefault
+        binding.settingsEditorOverwriteHolder.setOnClickListener {
+            binding.settingsEditorOverwrite.toggle()
+            config.editorOverwriteByDefault = binding.settingsEditorOverwrite.isChecked
         }
     }
 

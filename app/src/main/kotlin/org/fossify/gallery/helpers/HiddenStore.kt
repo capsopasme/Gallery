@@ -40,7 +40,40 @@ object HiddenStore {
         val filter = context.config.filterMedia
         return dao(context).getAll()
             .filter { it.state == HiddenItem.STATE_HIDDEN && filter and it.type != 0 }
-            .mapTo(ArrayList()) { it.toMedium() }
+            .mapTo(ArrayList()) {
+                // live size/mtime so thumbnails refresh after the file was edited in place
+                val file = File(it.path)
+                it.copy(size = file.length(), lastModified = file.lastModified()).toMedium()
+            }
+    }
+
+    /**
+     * Registers a file written inside the hidden space (an edited image saved in place or as a hidden copy),
+     * so it shows up there. [sourcePath] is the hidden image it was made from; its date is kept.
+     */
+    fun track(context: Context, path: String, sourcePath: String?) {
+        val file = File(path)
+        if (!file.isFile || !file.name.startsWith('.')) {
+            return
+        }
+
+        val dao = dao(context)
+        val existing = dao.getByPath(path)
+        val source = sourcePath?.let { dao.getByPath(it) }
+        dao.insert(
+            HiddenItem(
+                id = null,
+                path = path,
+                originalPath = existing?.originalPath ?: "${path.getParentPath()}/${file.name.trimStart('.')}",
+                dateTaken = existing?.dateTaken ?: source?.dateTaken ?: file.lastModified(),
+                lastModified = file.lastModified(),
+                size = file.length(),
+                type = getType(path),
+                state = HiddenItem.STATE_HIDDEN,
+                hiddenAt = existing?.hiddenAt ?: System.currentTimeMillis()
+            )
+        )
+        MediaChangeTracker.markLocalChange()
     }
 
     fun count(context: Context) = try {
