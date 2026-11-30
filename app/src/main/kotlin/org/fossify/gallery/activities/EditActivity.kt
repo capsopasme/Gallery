@@ -262,6 +262,7 @@ class EditActivity : BaseCropActivity() {
     override fun onDestroy() {
         super.onDestroy()
         ColorModeHelper.resetColorMode(this)
+        workingFile?.delete()
     }
 
     private fun loadDefaultImageView() {
@@ -540,11 +541,6 @@ class EditActivity : BaseCropActivity() {
         binding.cropImageView.beGone()
         binding.editorDrawCanvas.beGone()
         binding.editorMosaicCanvas.beGone()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        workingFile?.delete()
     }
 
     private fun loadMosaicCanvas() {
