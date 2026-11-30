@@ -127,6 +127,11 @@ const val SLIDESHOW_ANIMATION_FADE = 2
 const val RECYCLE_BIN = "recycle_bin"
 const val SHOW_FAVORITES = "show_favorites"
 const val SHOW_RECYCLE_BIN = "show_recycle_bin"
+
+// fork: hidden space (virtual folder backed by the hidden_media index)
+const val HIDDEN_SPACE = "hidden_space"
+const val SHOW_HIDDEN_SPACE = "show_hidden_space"
+const val HIDDEN_IMPORT_DONE = "hidden_import_done"
 const val IS_IN_RECYCLE_BIN = "is_in_recycle_bin"
 const val SHOW_NEXT_ITEM = "show_next_item"
 const val SHOW_PREV_ITEM = "show_prev_item"

@@ -94,6 +94,12 @@
         android:title="@string/slideshow"
         app:showAsAction="never" />
     <item
+        android:id="@+id/import_hidden_images"
+        android:showAsAction="never"
+        android:title="@string/import_hidden_images"
+        android:visible="false"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/settings"
         android:icon="@drawable/ic_settings_cog_vector"
         android:title="@string/settings"

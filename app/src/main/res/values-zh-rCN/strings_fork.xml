@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_launcher_name_fork">图库+</string>
+
+    <string name="hidden_space">隐藏空间</string>
+    <string name="hidden_space_empty">还没有隐藏的图片。选中图片后点「隐藏」即可放到这里。</string>
+    <string name="import_hidden_images">导入以前隐藏的图片</string>
+    <string name="importing_hidden_images">正在查找以前隐藏的图片…</string>
+    <string name="imported_hidden_images">已导入 %d 张隐藏图片</string>
+    <string name="hidden_items_count">已隐藏 %d 项</string>
+    <string name="unhidden_items_count">已取消隐藏 %d 项</string>
+    <string name="hidden_items_failed">%d 项未能处理</string>
+    <string name="hidden_delete_forever">永久删除 %s？隐藏项目不会进入回收站。</string>
 </resources>

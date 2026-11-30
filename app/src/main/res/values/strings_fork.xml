@@ -2,4 +2,15 @@
 <resources>
     <!-- fork: launcher name differs from official Fossify Gallery so both can be installed side by side -->
     <string name="app_launcher_name_fork">Gallery+</string>
+
+    <!-- fork: hidden space -->
+    <string name="hidden_space">Hidden space</string>
+    <string name="hidden_space_empty">Nothing hidden yet. Select images and choose \"Hide\" to move them here.</string>
+    <string name="import_hidden_images">Import previously hidden images</string>
+    <string name="importing_hidden_images">Looking for previously hidden images…</string>
+    <string name="imported_hidden_images">Imported %d hidden images</string>
+    <string name="hidden_items_count">Hidden %d items</string>
+    <string name="unhidden_items_count">Restored %d items</string>
+    <string name="hidden_items_failed">%d items could not be changed</string>
+    <string name="hidden_delete_forever">Delete %s permanently? Hidden items are not moved to the recycle bin.</string>
 </resources>

@@ -103,6 +103,10 @@ import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.MediaChangeTracker
+import org.fossify.gallery.helpers.HiddenStore
+import org.fossify.gallery.helpers.HiddenSession
+import org.fossify.gallery.helpers.SHOW_HIDDEN_SPACE
+import org.fossify.gallery.helpers.HIDDEN_SPACE
 import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
@@ -197,6 +201,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             return
         }
 
+        // fork: hidden space is a locked virtual folder
+        if (mPath == HIDDEN_SPACE && !HiddenSession.guard(this)) {
+            return
+        }
+
         setupOptionsMenu()
         refreshMenuItems()
         storeStateVariables()
@@ -205,9 +214,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             padBottomImeAndSystem = listOf(binding.mediaGrid)
         )
 
-        if (mShowAll) {
-            registerFileUpdateListener()
-        }
+        // fork: no always-on observer that rescans folders while the app sits in the background;
+        // the visible screen refreshes itself via MediaChangeTracker instead
 
         binding.mediaEmptyTextPlaceholder2.setOnClickListener {
             showFilterMediaDialog()
@@ -219,10 +227,20 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onStart() {
         super.onStart()
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
+        if (isHiddenSpace()) {
+            HiddenSession.guard(this)
+        }
     }
+
+    private fun isHiddenSpace() = mPath == HIDDEN_SPACE
 
     override fun onResume() {
         super.onResume()
+        if (isHiddenSpace() && !HiddenSession.isUnlocked) {
+            finish()
+            return
+        }
+
         updateMenuColors()
         if (mStoredAnimateGifs != config.animateGifs) {
             getMediaAdapter()?.updateAnimateGifs(config.animateGifs)
@@ -347,7 +365,13 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (config.showAll && !isChangingConfigurations) {
+        if (isHiddenSpace() && isFinishing) {
+            HiddenSession.lock(this)
+        }
+
+        // fork: only the root "show all" screen owns these; a hidden-space / folder screen closing must not
+        // close the shared database under the feet of the screen below it
+        if (mShowAll && !isChangingConfigurations) {
             config.temporarilyShowHidden = false
             config.tempSkipDeleteConfirmation = false
             config.tempSkipRecycleBin = false
@@ -409,6 +433,44 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
             findItem(R.id.column_count).isVisible = viewType == VIEW_TYPE_GRID
             findItem(R.id.toggle_filename).isVisible = viewType == VIEW_TYPE_GRID
+
+            // fork: hidden items are reached only through the hidden space
+            findItem(R.id.temporarily_show_hidden).isVisible = false
+            findItem(R.id.stop_showing_hidden).isVisible = false
+            findItem(R.id.import_hidden_images).isVisible = isHiddenSpace()
+            if (isHiddenSpace()) {
+                arrayOf(
+                    R.id.create_new_folder, R.id.open_recycle_bin, R.id.set_as_default_folder,
+                    R.id.unset_as_default_folder, R.id.settings, R.id.about, R.id.open_camera, R.id.folder_view
+                ).forEach { findItem(it).isVisible = false }
+            }
+        }
+
+        if (!isHiddenSpace()) {
+            HiddenSession.attachEntry(this, binding.mediaMenu.requireToolbar())
+        }
+    }
+
+    private fun importHiddenImages(silentIfNone: Boolean) {
+        if (!silentIfNone) {
+            toast(R.string.importing_hidden_images)
+        }
+
+        ensureBackgroundThread {
+            val imported = try {
+                HiddenStore.importExisting(applicationContext)
+            } catch (e: Exception) {
+                0
+            }
+
+            runOnUiThread {
+                if (imported > 0 || !silentIfNone) {
+                    toast(String.format(getString(R.string.imported_hidden_images), imported))
+                }
+                if (imported > 0) {
+                    getMedia()
+                }
+            }
         }
     }
 
@@ -443,6 +505,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.unset_as_default_folder -> unsetAsDefaultFolder()
                 R.id.slideshow -> startSlideshow()
+                R.id.import_hidden_images -> importHiddenImages(false)
                 R.id.settings -> launchSettings()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false
@@ -480,7 +543,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mStoredMarkFavoriteItems = markFavoriteItems
             mStoredThumbnailSpacing = thumbnailSpacing
             mStoredRoundedCorners = fileRoundedCorners
-            mShowAll = showAll && mPath != RECYCLE_BIN
+            mShowAll = showAll && mPath != RECYCLE_BIN && mPath != HIDDEN_SPACE
         }
     }
 
@@ -518,6 +581,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 FAVORITES -> getString(org.fossify.commons.R.string.favorites)
                 RECYCLE_BIN -> getString(org.fossify.commons.R.string.recycle_bin)
                 config.OTGPath -> getString(org.fossify.commons.R.string.usb)
+                HIDDEN_SPACE -> getString(R.string.hidden_space)
                 else -> getHumanizedFilename(mPath)
             }
 
@@ -542,6 +606,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             if (!canSkipReload()) {
                 getMedia()
+            }
+
+            if (isHiddenSpace() && !config.hiddenImportDone) {
+                importHiddenImages(true)
             }
             setupLayoutManager()
         }
@@ -751,7 +819,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun isDirEmpty(): Boolean {
         return if (mMedia.isEmpty() && config.filterMedia > 0) {
-            if (mPath != FAVORITES && mPath != RECYCLE_BIN) {
+            if (mPath != FAVORITES && mPath != RECYCLE_BIN && mPath != HIDDEN_SPACE) {
                 deleteDirectoryIfEmpty()
                 deleteDBDirectory()
             }
@@ -762,8 +830,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 }
             }
 
-            if (mPath == RECYCLE_BIN) {
-                binding.mediaEmptyTextPlaceholder.setText(org.fossify.commons.R.string.no_items_found)
+            if (mPath == RECYCLE_BIN || mPath == HIDDEN_SPACE) {
+                binding.mediaEmptyTextPlaceholder.setText(
+                    if (mPath == HIDDEN_SPACE) R.string.hidden_space_empty else org.fossify.commons.R.string.no_items_found
+                )
                 binding.mediaEmptyTextPlaceholder.beVisible()
                 binding.mediaEmptyTextPlaceholder2.beGone()
             } else {
@@ -1019,6 +1089,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             putExtra(SHOW_ALL, mShowAll)
             putExtra(SHOW_FAVORITES, mPath == FAVORITES)
             putExtra(SHOW_RECYCLE_BIN, mPath == RECYCLE_BIN)
+            putExtra(SHOW_HIDDEN_SPACE, mPath == HIDDEN_SPACE)
             putExtra(IS_FROM_GALLERY, true)
             startActivity(this)
         }
@@ -1053,13 +1124,18 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             binding.mediaEmptyTextPlaceholder2.beVisibleIf(media.isEmpty() && !isFromCache)
 
             if (binding.mediaEmptyTextPlaceholder.isVisible()) {
-                binding.mediaEmptyTextPlaceholder.text = getString(R.string.no_media_with_filters)
+                if (isHiddenSpace()) {
+                    binding.mediaEmptyTextPlaceholder.text = getString(R.string.hidden_space_empty)
+                    binding.mediaEmptyTextPlaceholder2.beGone()
+                } else {
+                    binding.mediaEmptyTextPlaceholder.text = getString(R.string.no_media_with_filters)
+                }
             }
             binding.mediaFastscroller.beVisibleIf(binding.mediaEmptyTextPlaceholder.isGone())
             setupAdapter()
         }
 
-        if (!isFromCache) {
+        if (!isFromCache && !isHiddenSpace()) {
             val mediaToInsert = mMedia
                 .filter { it is Medium && it.deletedTS == 0L }.map { it as Medium }
             Thread {
@@ -1075,6 +1151,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         val filtered = fileDirItems
             .filter { !getIsPathDirectory(it.path) && it.path.isMediaFile() } as ArrayList
         if (filtered.isEmpty()) {
+            return
+        }
+
+        // fork: hidden items are deleted for good (a recycle bin entry would expose them again)
+        if (isHiddenSpace()) {
+            deleteFilteredFiles(filtered)
             return
         }
 
@@ -1120,6 +1202,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             }
 
             mMedia.removeAll { filtered.map { it.path }.contains((it as? Medium)?.path) }
+
+            if (isHiddenSpace()) {
+                ensureBackgroundThread {
+                    HiddenStore.forget(applicationContext, filtered.map { it.path })
+                    filtered.forEach { deleteDBPath(it.path) }
+                }
+                return@deleteFiles
+            }
 
             ensureBackgroundThread {
                 val useRecycleBin = config.useRecycleBin

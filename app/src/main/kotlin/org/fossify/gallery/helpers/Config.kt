@@ -33,7 +33,9 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun getFolderGrouping(path: String): Int {
-        var groupBy = prefs.getInt(GROUP_FOLDER_PREFIX + path.lowercase(Locale.getDefault()), groupBy)
+        // fork: the hidden space is grouped by month unless the user picked something else
+        val default = if (path == HIDDEN_SPACE) GROUP_BY_DATE_TAKEN_MONTHLY or GROUP_DESCENDING else groupBy
+        var groupBy = prefs.getInt(GROUP_FOLDER_PREFIX + path.lowercase(Locale.getDefault()), default)
         if (path != SHOW_ALL && groupBy and GROUP_BY_FOLDER != 0) {
             groupBy -= GROUP_BY_FOLDER + 1
         }
@@ -66,7 +68,13 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(HIDE_FOLDER_TOOLTIP_SHOWN, false)
         set(wasShown) = prefs.edit().putBoolean(HIDE_FOLDER_TOOLTIP_SHOWN, wasShown).apply()
 
-    var shouldShowHidden = showHiddenMedia || temporarilyShowHidden
+    // fork: hidden items are never mixed into normal lists any more, they live in the hidden space only
+    val shouldShowHidden: Boolean
+        get() = false
+
+    var hiddenImportDone: Boolean
+        get() = prefs.getBoolean(HIDDEN_IMPORT_DONE, false)
+        set(hiddenImportDone) = prefs.edit().putBoolean(HIDDEN_IMPORT_DONE, hiddenImportDone).apply()
 
     var showHiddenMedia: Boolean
         get() = prefs.getBoolean(SHOW_HIDDEN_MEDIA, false)

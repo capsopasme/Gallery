@@ -36,6 +36,13 @@ class MediaFetcher(val context: Context) {
             return ArrayList()
         }
 
+        // fork: the hidden space is backed by its own index, never by scanning folders
+        if (curPath == HIDDEN_SPACE) {
+            val hidden = HiddenStore.getMedia(context)
+            sortMedia(hidden, context.config.getFolderSorting(curPath))
+            return hidden
+        }
+
         val curMedia = ArrayList<Medium>()
         if (context.isPathOnOTG(curPath)) {
             if (context.hasOTGConnected()) {

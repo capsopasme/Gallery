@@ -90,6 +90,8 @@ import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.helpers.LOCATION_OTG
 import org.fossify.gallery.helpers.LOCATION_SD
 import org.fossify.gallery.helpers.MediaFetcher
+import org.fossify.gallery.helpers.HIDDEN_SPACE
+import org.fossify.gallery.helpers.HiddenStore
 import org.fossify.gallery.helpers.MyWidgetProvider
 import org.fossify.gallery.helpers.PicassoRoundedCornersTransformation
 import org.fossify.gallery.helpers.RECYCLE_BIN
@@ -927,6 +929,18 @@ fun Context.getCachedMedia(
 ) {
     ensureBackgroundThread {
         val mediaFetcher = MediaFetcher(this)
+        // fork: hidden space comes straight from its index (a local table, as fast as the cache)
+        if (path == HIDDEN_SPACE) {
+            val hidden = try {
+                HiddenStore.getMedia(this)
+            } catch (e: Exception) {
+                ArrayList()
+            }
+            mediaFetcher.sortMedia(hidden, config.getFolderSorting(path))
+            callback(mediaFetcher.groupMedia(hidden, path))
+            return@ensureBackgroundThread
+        }
+
         val foldersToScan = if (path.isEmpty()) {
             mediaFetcher.getFoldersToScan()
         } else {

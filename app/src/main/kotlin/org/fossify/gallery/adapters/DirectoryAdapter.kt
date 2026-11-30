@@ -254,11 +254,10 @@ class DirectoryAdapter(
     }
 
     private fun checkHideBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {
-        menu.findItem(R.id.cab_hide).isVisible =
-            (!isRPlus() || isExternalStorageManager()) && selectedPaths.any { !it.doesThisOrParentHaveNoMedia(HashMap(), null) }
-
-        menu.findItem(R.id.cab_unhide).isVisible =
-            (!isRPlus() || isExternalStorageManager()) && selectedPaths.any { it.doesThisOrParentHaveNoMedia(HashMap(), null) }
+        // fork: folder-level hiding (.nomedia) is removed - it also hid videos from other apps and is where
+        // app caches come from; existing .nomedia files are left untouched
+        menu.findItem(R.id.cab_hide).isVisible = false
+        menu.findItem(R.id.cab_unhide).isVisible = false
     }
 
     private fun checkPinBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {

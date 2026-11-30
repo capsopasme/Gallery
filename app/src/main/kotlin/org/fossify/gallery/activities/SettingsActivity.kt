@@ -1156,7 +1156,7 @@ class SettingsActivity : SimpleActivity() {
     }
 
     // fork: this build never shows videos, so the video section is meaningless
-    private fun hideVideoSettings() {
+    private fun hideVideoSettings() { // and hidden-item settings
         binding.apply {
             arrayOf(
                 settingsVideosLabel,
@@ -1166,7 +1166,11 @@ class SettingsActivity : SimpleActivity() {
                 settingsOpenVideosOnSeparateScreenHolder,
                 settingsAllowVideoGesturesHolder,
                 settingsOnVideoTapHolder,
-                settingsVideosDivider
+                settingsVideosDivider,
+                // fork: hidden items are managed in the hidden space (long-press the overflow button)
+                settingsShowHiddenItemsHolder,
+                settingsManageHiddenFoldersHolder,
+                settingsHiddenItemPasswordProtectionHolder
             ).forEach { it.beGone() }
         }
     }

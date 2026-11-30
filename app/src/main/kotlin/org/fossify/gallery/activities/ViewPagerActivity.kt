@@ -160,6 +160,10 @@ import org.fossify.gallery.helpers.ROTATE_BY_DEVICE_ROTATION
 import org.fossify.gallery.helpers.ROTATE_BY_SYSTEM_SETTING
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.MediaChangeTracker
+import org.fossify.gallery.helpers.HiddenStore
+import org.fossify.gallery.helpers.HiddenSession
+import org.fossify.gallery.helpers.SHOW_HIDDEN_SPACE
+import org.fossify.gallery.helpers.HIDDEN_SPACE
 import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.SHOW_NEXT_ITEM
 import org.fossify.gallery.helpers.SHOW_PREV_ITEM
@@ -210,6 +214,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     private var mMediaFiles = ArrayList<Medium>()
     private var mGridStamp: MediaChangeTracker.Stamp? = null
+    private val mIsHiddenSpace by lazy { intent.getBooleanExtra(SHOW_HIDDEN_SPACE, false) }
     private var mFavoritePaths = ArrayList<String>()
     private var mIgnoredPaths = ArrayList<String>()
     private var mOriginalBrightness: Float? = null
@@ -224,6 +229,10 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (mIsHiddenSpace && !HiddenSession.guard(this)) {
+            return
+        }
+
         setContentView(binding.root)
         setupEdgeToEdge(
             padBottomSystem = listOf(binding.bottomActions.bottomActionsWrapper),
@@ -245,8 +254,20 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         initFavorites()
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (mIsHiddenSpace) {
+            HiddenSession.guard(this)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (mIsHiddenSpace && !HiddenSession.isUnlocked) {
+            finish()
+            return
+        }
+
         if (!hasPermission(getPermissionToRequest())) {
             finish()
             return
@@ -330,10 +351,29 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 )
             }
 
+            // fork: hidden space - only actions that keep the hidden index consistent
+            if (mIsHiddenSpace) {
+                arrayOf(
+                    R.id.menu_rename, R.id.menu_copy_to, R.id.menu_move_to, R.id.menu_create_shortcut, R.id.menu_set_as,
+                    R.id.menu_add_to_favorites, R.id.menu_remove_from_favorites, R.id.menu_hide, R.id.menu_restore_file,
+                    R.id.menu_resize, R.id.menu_rotate, R.id.menu_save_as, R.id.menu_change_orientation
+                ).forEach { findItem(it)?.isVisible = false }
+                findItem(R.id.menu_unhide).isVisible = true
+            } else {
+                findItem(R.id.menu_unhide).isVisible = false
+            }
+
             if (visibleBottomActions != 0) {
                 updateBottomActionIcons(currentMedium)
             }
         }
+    }
+
+    private fun hiddenSpaceBlockedBottomActions() = if (mIsHiddenSpace) {
+        BOTTOM_ACTION_TOGGLE_FAVORITE or BOTTOM_ACTION_RENAME or BOTTOM_ACTION_COPY or BOTTOM_ACTION_MOVE or
+            BOTTOM_ACTION_SET_AS or BOTTOM_ACTION_ROTATE or BOTTOM_ACTION_RESIZE or BOTTOM_ACTION_CHANGE_ORIENTATION
+    } else {
+        0
     }
 
     private fun setupOptionsMenu() {
@@ -488,6 +528,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         val isShowingFavorites = intent.getBooleanExtra(SHOW_FAVORITES, false)
         val isShowingRecycleBin = intent.getBooleanExtra(SHOW_RECYCLE_BIN, false)
         mDirectory = when {
+            mIsHiddenSpace -> HIDDEN_SPACE
             isShowingFavorites -> FAVORITES
             isShowingRecycleBin -> RECYCLE_BIN
             else -> mPath.getParentPath()
@@ -515,7 +556,9 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
         // fork: the grid we came from just finished a complete scan and nothing changed since -> don't scan again
         val gridListIsFresh = mMediaFiles.size > 1 && !isExternalIntent() && MediaChangeTracker.isStillFresh(this, mGridStamp)
-        if (!gridListIsFresh) {
+        // a hidden file opened from another app: show just that file, its folder listing would not contain it
+        val isLoneHiddenFile = !mIsHiddenSpace && mPath.getFilenameFromPath().startsWith('.')
+        if (!gridListIsFresh && !isLoneHiddenFile) {
             refreshViewPager(true)
         }
         binding.viewPager.offscreenPageLimit = 2
@@ -807,19 +850,41 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
     }
 
+    // fork: hiding (normal viewer) or unhiding (hidden space) moves the image out of this list
     private fun toggleFileVisibility(hide: Boolean, callback: (() -> Unit)? = null) {
-        toggleFileVisibility(getCurrentPath(), hide) {
-            val newFileName = it.getFilenameFromPath()
-            binding.mediumViewerToolbar.title = newFileName
-
-            getCurrentMedium()!!.apply {
-                name = newFileName
-                path = it
-                getCurrentMedia()[mPos] = this
+        val medium = getCurrentMedium() ?: return
+        ensureBackgroundThread {
+            val result = if (hide) {
+                HiddenStore.hide(applicationContext, listOf(medium))
+            } else {
+                HiddenStore.unhide(applicationContext, listOf(medium.path))
             }
 
-            refreshMenuItems()
-            callback?.invoke()
+            runOnUiThread {
+                if (result.succeeded.isEmpty()) {
+                    toast(String.format(getString(R.string.hidden_items_failed), 1))
+                    return@runOnUiThread
+                }
+
+                val doneMsg = if (hide) R.string.hidden_items_count else R.string.unhidden_items_count
+                toast(String.format(getString(doneMsg), 1))
+                removeFromPager(medium.path)
+                callback?.invoke()
+            }
+        }
+    }
+
+    private fun removeFromPager(path: String) {
+        mIgnoredPaths.add(path)
+        val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
+        if (media.isEmpty()) {
+            finish()
+            return
+        }
+
+        refreshUI(media, false)
+        if (media.size == 1) {
+            onPageSelected(0)
         }
     }
 
@@ -951,7 +1016,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     private fun initBottomActionButtons() {
         val currentMedium = getCurrentMedium()
-        val visibleBottomActions = if (config.bottomActions) config.visibleBottomActions else 0
+        val visibleBottomActions = (if (config.bottomActions) config.visibleBottomActions else 0) and hiddenSpaceBlockedBottomActions().inv()
         binding.bottomActions.bottomFavorite.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_TOGGLE_FAVORITE != 0 && currentMedium?.getIsInRecycleBin() == false)
         binding.bottomActions.bottomFavorite.setOnLongClickListener { toast(R.string.toggle_favorite); true }
         binding.bottomActions.bottomFavorite.setOnClickListener {
@@ -1173,7 +1238,9 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         handleMediaManagementPrompt {
-            if (config.isDeletePasswordProtectionOn) {
+            if (mIsHiddenSpace) {
+                askConfirmDelete() // permanent deletion is always confirmed
+            } else if (config.isDeletePasswordProtectionOn) {
                 handleDeletePasswordProtection {
                     deleteConfirmed(config.tempSkipRecycleBin)
                 }
@@ -1190,9 +1257,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         val size = fileDirItem.getProperSize(this, countHidden = true).formatSize()
         val filename = "\"${getCurrentPath().getFilenameFromPath()}\""
         val filenameAndSize = "$filename ($size)"
-        val isInRecycleBin = getCurrentMedium()!!.getIsInRecycleBin()
+        val isInRecycleBin = getCurrentMedium()!!.getIsInRecycleBin() || mIsHiddenSpace
 
-        val baseString = if (config.useRecycleBin && !config.tempSkipRecycleBin && !isInRecycleBin) {
+        val baseString = if (mIsHiddenSpace) {
+            R.string.hidden_delete_forever
+        } else if (config.useRecycleBin && !config.tempSkipRecycleBin && !isInRecycleBin) {
             org.fossify.commons.R.string.move_to_recycle_bin_confirmation
         } else {
             org.fossify.commons.R.string.deletion_confirmation
@@ -1220,7 +1289,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         val fileDirItem = currentMedium.toFileDirItem()
-        if (config.useRecycleBin && !skipRecycleBin && !getCurrentMedium()!!.getIsInRecycleBin()) {
+        if (config.useRecycleBin && !skipRecycleBin && !mIsHiddenSpace && !getCurrentMedium()!!.getIsInRecycleBin()) {
             checkManageMediaOrHandleSAFDialogSdk30(fileDirItem.path) {
                 if (!it) {
                     return@checkManageMediaOrHandleSAFDialogSdk30
@@ -1277,6 +1346,13 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
             tryDeleteFileDirItem(fileDirItem, false, true) {
                 mIgnoredPaths.remove(fileDirItem.path)
+                if (mIsHiddenSpace) {
+                    ensureBackgroundThread { HiddenStore.forget(applicationContext, listOf(fileDirItem.path)) }
+                    if (media.isEmpty()) {
+                        finish()
+                    }
+                    return@tryDeleteFileDirItem
+                }
                 if (media.isEmpty()) {
                     deleteDirectoryIfEmpty()
                     finish()

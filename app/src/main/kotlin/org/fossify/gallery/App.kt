@@ -1,5 +1,7 @@
 package org.fossify.gallery
 
+import org.fossify.gallery.helpers.HiddenSession
+
 import com.github.ajalt.reprint.core.Reprint
 import com.squareup.picasso.Downloader
 import com.squareup.picasso.Picasso
@@ -14,6 +16,7 @@ class App : FossifyApp() {
     override fun onCreate() {
         super.onCreate()
         Reprint.initialize(this)
+        HiddenSession.init(this)
         Picasso.setSingletonInstance(Picasso.Builder(this).downloader(object : Downloader {
             override fun load(request: Request) = Response.Builder().build()
 

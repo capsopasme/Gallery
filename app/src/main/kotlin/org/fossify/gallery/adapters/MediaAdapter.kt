@@ -80,6 +80,8 @@ import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
 import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.helpers.PATH
+import org.fossify.gallery.helpers.HIDDEN_SPACE
+import org.fossify.gallery.helpers.HiddenStore
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_NONE
@@ -117,6 +119,7 @@ class MediaAdapter(
     private var currentMediaHash = media.hashCode()
     private var diffGeneration = 0      // fork: newest pending diff wins
     private var localMutations = 0      // fork: bumped when the list is edited in place (e.g. delete)
+    private val isHiddenSpace = path == HIDDEN_SPACE
     private val hasOTGConnected = activity.hasOTGConnected()
 
     private var scrollHorizontally = config.scrollHorizontally
@@ -204,6 +207,15 @@ class MediaAdapter(
 
             checkHideBtnVisibility(this, selectedItems)
             checkFavoriteBtnVisibility(this, selectedItems)
+
+            // fork: in the hidden space only actions that keep the index consistent are offered
+            if (isHiddenSpace) {
+                arrayOf(
+                    R.id.cab_rename, R.id.cab_copy_to, R.id.cab_move_to, R.id.cab_create_shortcut, R.id.cab_set_as,
+                    R.id.cab_add_to_favorites, R.id.cab_remove_from_favorites, R.id.cab_fix_date_taken,
+                    R.id.cab_restore_recycle_bin_files, R.id.cab_resize, R.id.cab_rotate, R.id.cab_hide
+                ).forEach { findItem(it).isVisible = false }
+            }
         }
     }
 
@@ -265,8 +277,9 @@ class MediaAdapter(
 
     private fun checkHideBtnVisibility(menu: Menu, selectedItems: ArrayList<Medium>) {
         val isInRecycleBin = selectedItems.firstOrNull()?.getIsInRecycleBin() == true
-        menu.findItem(R.id.cab_hide).isVisible = (!isRPlus() || isExternalStorageManager()) && !isInRecycleBin && selectedItems.any { !it.isHidden() }
-        menu.findItem(R.id.cab_unhide).isVisible = (!isRPlus() || isExternalStorageManager()) && !isInRecycleBin && selectedItems.any { it.isHidden() }
+        val canRename = !isRPlus() || isExternalStorageManager()
+        menu.findItem(R.id.cab_hide).isVisible = canRename && !isInRecycleBin && !isHiddenSpace && selectedItems.any { !it.isHidden() }
+        menu.findItem(R.id.cab_unhide).isVisible = canRename && isHiddenSpace
     }
 
     private fun checkFavoriteBtnVisibility(menu: Menu, selectedItems: ArrayList<Medium>) {
@@ -366,14 +379,28 @@ class MediaAdapter(
         return isExternalStorageManager() || (isCommonParent && !isRestrictedDir)
     }
 
+    // fork: hide/unhide through the hidden-space index; the list is refreshed only after every rename finished
     private fun toggleFileVisibility(hide: Boolean) {
+        val selected = getSelectedItems()
+        if (selected.isEmpty()) {
+            return
+        }
+
+        finishActMode()
         ensureBackgroundThread {
-            getSelectedItems().forEach {
-                activity.toggleFileVisibility(it.path, hide)
+            val result = if (hide) {
+                HiddenStore.hide(activity, selected)
+            } else {
+                HiddenStore.unhide(activity, selected.map { it.path })
             }
+
             activity.runOnUiThread {
+                val doneMsg = if (hide) R.string.hidden_items_count else R.string.unhidden_items_count
+                activity.toast(String.format(activity.getString(doneMsg), result.succeeded.size))
+                if (result.failed.isNotEmpty()) {
+                    activity.toast(String.format(activity.getString(R.string.hidden_items_failed), result.failed.size))
+                }
                 listener?.refreshItems()
-                finishActMode()
             }
         }
     }
@@ -534,7 +561,9 @@ class MediaAdapter(
 
     private fun checkDeleteConfirmation() {
         activity.handleMediaManagementPrompt {
-            if (config.isDeletePasswordProtectionOn) {
+            if (isHiddenSpace) {
+                askConfirmDelete() // permanent deletion is always confirmed
+            } else if (config.isDeletePasswordProtectionOn) {
                 activity.handleDeletePasswordProtection {
                     deleteFiles(config.tempSkipRecycleBin)
                 }
@@ -566,9 +595,12 @@ class MediaAdapter(
             "$deleteItemsString ($fileSize)"
         }
 
-        val isRecycleBin = firstPath.startsWith(activity.recycleBinPath)
-        val baseString =
-            if (config.useRecycleBin && !config.tempSkipRecycleBin && !isRecycleBin) org.fossify.commons.R.string.move_to_recycle_bin_confirmation else org.fossify.commons.R.string.deletion_confirmation
+        val isRecycleBin = firstPath.startsWith(activity.recycleBinPath) || isHiddenSpace
+        val baseString = when {
+            isHiddenSpace -> R.string.hidden_delete_forever
+            config.useRecycleBin && !config.tempSkipRecycleBin && !isRecycleBin -> org.fossify.commons.R.string.move_to_recycle_bin_confirmation
+            else -> org.fossify.commons.R.string.deletion_confirmation
+        }
         val question = String.format(resources.getString(baseString), itemsAndSize)
         val showSkipRecycleBinOption = config.useRecycleBin && !isRecycleBin
 

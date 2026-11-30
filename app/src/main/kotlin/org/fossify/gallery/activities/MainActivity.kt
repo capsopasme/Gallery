@@ -117,6 +117,7 @@ import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.MediaChangeTracker
+import org.fossify.gallery.helpers.HiddenSession
 import org.fossify.gallery.helpers.GET_ANY_INTENT
 import org.fossify.gallery.helpers.GET_IMAGE_INTENT
 import org.fossify.gallery.helpers.GET_VIDEO_INTENT
@@ -490,12 +491,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         binding.mainMenu.requireToolbar().menu.apply {
-            findItem(R.id.temporarily_show_hidden).isVisible = !config.shouldShowHidden
-            findItem(R.id.stop_showing_hidden).isVisible =
-                (!isRPlus() || isExternalStorageManager()) && config.temporarilyShowHidden
+            // fork: hidden items live in the hidden space (long-press the overflow button)
+            findItem(R.id.temporarily_show_hidden).isVisible = false
+            findItem(R.id.stop_showing_hidden).isVisible = false
 
             findItem(R.id.temporarily_show_excluded).isVisible = !config.temporarilyShowExcluded
             findItem(R.id.stop_showing_excluded).isVisible = config.temporarilyShowExcluded
+        }
+
+        if (!mIsThirdPartyIntent) {
+            HiddenSession.attachEntry(this, binding.mainMenu.requireToolbar())
         }
     }
 
